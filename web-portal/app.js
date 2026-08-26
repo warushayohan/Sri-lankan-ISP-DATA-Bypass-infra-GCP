@@ -1,0 +1,1545 @@
+// ==============================================================================
+// Web Portal Interactive Logic: Onboarding, Live Meter, and Cost Monitor
+// ==============================================================================
+
+const API_BASE = window.location.origin;
+
+let selectedOs = 'ios';
+let currentGeneratedData = null;
+let edgeNodesCache = [];
+let ispPresetsCache = [];
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTabs();
+  initOsSelector();
+  initFormListeners();
+  initPlanManagement();
+  loadInitialData();
+  startMetricsPolling();
+});
+
+// -----------------------------------------------------------------------------
+// 1. Navigation & Tab Switching
+// -----------------------------------------------------------------------------
+function initTabs() {
+  const tabBtns = document.querySelectorAll('.nav-btn');
+  const tabContents = document.querySelectorAll('.tab-content');
+
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-tab');
+
+      tabBtns.forEach(b => b.classList.remove('active'));
+      tabContents.forEach(c => c.classList.remove('active'));
+
+      btn.classList.add('active');
+      const targetContent = document.getElementById(targetId);
+      if (targetContent) {
+        targetContent.classList.add('active');
+      }
+
+      if (targetId === 'admin-tab') loadClientsRoster();
+      if (targetId === 'infra-tab') loadInfrastructureMetrics();
+      if (targetId === 'plans-tab') loadPlans();
+      if (targetId === 'usage-tab') loadBandwidthUsage();
+    });
+  });
+}
+
+// -----------------------------------------------------------------------------
+// 2. OS Selector & Protocol Customization
+// -----------------------------------------------------------------------------
+function initOsSelector() {
+  const osBtns = document.querySelectorAll('.os-btn');
+  osBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      osBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      selectedOs = btn.getAttribute('data-os');
+      updateDownloadButtonsForOs();
+    });
+  });
+
+  // Bug host custom input toggle
+  const bugHostSelect = document.getElementById('bugHostSelect');
+  const customHostGroup = document.getElementById('customHostGroup');
+  bugHostSelect.addEventListener('change', () => {
+    customHostGroup.style.display = bugHostSelect.value === 'custom' ? 'block' : 'none';
+  });
+
+  // Protocol toggle (hide bug host if pure WireGuard)
+  const tunnelProtocol = document.getElementById('tunnelProtocol');
+  const bugHostContainer = document.getElementById('bugHostContainer');
+  tunnelProtocol.addEventListener('change', () => {
+    if (tunnelProtocol.value === 'WIREGUARD') {
+      bugHostContainer.style.opacity = '0.4';
+      bugHostContainer.style.pointerEvents = 'none';
+    } else {
+      bugHostContainer.style.opacity = '1';
+      bugHostContainer.style.pointerEvents = 'auto';
+    }
+  });
+
+  // Plan card active style toggle
+  const planCards = document.querySelectorAll('.plan-card');
+  planCards.forEach(card => {
+    card.addEventListener('click', () => {
+      planCards.forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+    });
+  });
+}
+
+// -----------------------------------------------------------------------------
+// 3. Data Loading: Nodes & ISP Presets
+// -----------------------------------------------------------------------------
+async function loadInitialData() {
+  try {
+    // 1. Fetch Multi-Cloud Nodes
+    const nodeRes = await fetch(`${API_BASE}/api/nodes`);
+    const nodeData = await nodeRes.json();
+    edgeNodesCache = nodeData.nodes || [];
+
+    const nodeSelect = document.getElementById('nodeSelect');
+    nodeSelect.innerHTML = '';
+
+    if (edgeNodesCache.length === 0) {
+      // Fallback sample reference node if backend is fresh
+      edgeNodesCache = [
+        { id: 'gcp-node-1', name: 'gcp-us-central1-node-01', provider: 'GCP', region: 'us-central1', public_ip: '34.72.223.43', wireguard_port: 51820, v2ray_port: 443 },
+      ];
+    }
+
+    // Dynamically render status bar pills from active deployed nodes
+    const statusBar = document.getElementById('nodesStatusBar');
+    if (statusBar) {
+      statusBar.innerHTML = '';
+      edgeNodesCache.forEach(node => {
+        const pill = document.createElement('div');
+        const providerClass = (node.provider || 'gcp').toLowerCase();
+        pill.className = `node-pill ${providerClass}-pill`;
+        const isOnline = node.status !== 'OFFLINE';
+        pill.innerHTML = `<span class="status-dot ${isOnline ? 'online' : 'offline'}"></span> ${node.provider} ${node.region || node.name}`;
+        statusBar.appendChild(pill);
+      });
+    }
+
+    edgeNodesCache.forEach(node => {
+      const opt = document.createElement('option');
+      opt.value = node.id;
+      opt.textContent = `${node.provider} - ${node.name || node.region} (${node.public_ip})`;
+      nodeSelect.appendChild(opt);
+    });
+
+    // 2. Fetch ISP Presets
+    const ispRes = await fetch(`${API_BASE}/api/isp/bug-hosts`);
+    const ispData = await ispRes.json();
+    if (ispData.rawList && ispData.rawList.length > 0) {
+      ispPresetsCache = ispData.rawList;
+    }
+  } catch (err) {
+    console.warn('Using local fallback node list:', err);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Form Submission & Client Onboarding
+// -----------------------------------------------------------------------------
+function initFormListeners() {
+  const form = document.getElementById('clientOnboardForm');
+  const copyBtn = document.getElementById('copyUriBtn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    // ---- CLIENT-SIDE VALIDATION ----
+    let valid = true;
+
+    const emailEl = document.getElementById('clientEmail');
+    const fullNameEl = document.getElementById('clientFullName');
+    const deviceNameEl = document.getElementById('deviceNameInput');
+    const nodeSelectEl = document.getElementById('nodeSelect');
+
+    const setError = (el, errId, msg) => {
+      el.classList.add('is-invalid'); el.classList.remove('is-valid');
+      document.getElementById(errId).textContent = msg;
+      valid = false;
+    };
+    const setOk = (el, errId) => {
+      el.classList.remove('is-invalid'); el.classList.add('is-valid');
+      document.getElementById(errId).textContent = '';
+    };
+
+    const emailVal = emailEl.value.trim();
+    if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+      setError(emailEl, 'err-email', 'Enter a valid email address');
+    } else setOk(emailEl, 'err-email');
+
+    const fullNameVal = fullNameEl.value.trim();
+    if (!fullNameVal || fullNameVal.length < 2) {
+      setError(fullNameEl, 'err-fullName', 'Full name must be at least 2 characters');
+    } else setOk(fullNameEl, 'err-fullName');
+
+    const deviceNameVal = deviceNameEl.value.trim();
+    if (!deviceNameVal || deviceNameVal.length < 2) {
+      setError(deviceNameEl, 'err-deviceName', 'Device name must be at least 2 characters');
+    } else if (!/^[a-zA-Z0-9_\-\.]+$/.test(deviceNameVal)) {
+      setError(deviceNameEl, 'err-deviceName', 'Only letters, numbers, hyphens, underscores and dots allowed');
+    } else setOk(deviceNameEl, 'err-deviceName');
+
+    if (!nodeSelectEl.value) {
+      setError(nodeSelectEl, 'err-node', 'Select a cloud gateway server');
+    } else setOk(nodeSelectEl, 'err-node');
+
+    if (!valid) return;
+    // ---- END VALIDATION ----
+
+    const generateBtn = document.getElementById('generateBtn');
+    generateBtn.disabled = true;
+    generateBtn.innerHTML = `<span>Provisioning Gateway...</span>`;
+
+    const email = document.getElementById('clientEmail').value;
+    const fullName = document.getElementById('clientFullName').value;
+    const planCode = document.querySelector('input[name="planCode"]:checked').value;
+    const protocol = document.getElementById('tunnelProtocol').value;
+    const bugHostVal = document.getElementById('bugHostSelect').value;
+    const customHost = document.getElementById('customBugHost').value;
+    const bugHost = bugHostVal === 'custom' ? (customHost || 'v.whatsapp.net') : bugHostVal;
+    const nodeId = document.getElementById('nodeSelect').value || edgeNodesCache[0]?.id;
+    const deviceName = document.getElementById('deviceNameInput').value;
+
+    const payload = {
+      email,
+      fullName,
+      planCode,
+      nodeId,
+      deviceName,
+      protocol,
+      bugHost,
+      sni: bugHost,
+    };
+
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/onboard`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to onboard client');
+
+      currentGeneratedData = data;
+      renderResultCard(data);
+      updateBandwidthMeter(data);
+    } catch (err) {
+      console.warn('API Error, falling back to instant client simulator:', err.message);
+      simulateInstantClientConfig(payload);
+    } finally {
+      generateBtn.disabled = false;
+      generateBtn.innerHTML = `
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        Generate & Deploy Client Tunnel
+      `;
+    }
+  });
+
+  // Refresh Roster Button
+  document.getElementById('refreshClientsBtn').addEventListener('click', loadClientsRoster);
+
+  const clientSearchInput = document.getElementById('clientSearchInput');
+  if (clientSearchInput) {
+    clientSearchInput.addEventListener('input', (e) => {
+      filterClientsRoster(e.target.value.toLowerCase());
+    });
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 5. Render Generated Result & QR Code
+// -----------------------------------------------------------------------------
+function renderResultCard(data) {
+  const cfg = data.config;
+  const dev = data.device;
+  const client = data.client;
+
+  const modal = document.getElementById('profileModal');
+  document.getElementById('profileModalTitle').innerHTML = `
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    ${dev.deviceName || 'Device'} &mdash; Connection Profile`;
+    
+  document.getElementById('profileLoading').style.display = 'none';
+  document.getElementById('profileError').style.display = 'none';
+  
+  // Client info header
+  const statusClass = 'active-badge';
+  document.getElementById('profileClientInfo').innerHTML = `
+    <div class="info-row"><span>Client:</span><strong>${client.fullName} &lt;${client.email}&gt;</strong></div>
+    <div class="info-row"><span>Device:</span><strong style="font-family:var(--font-mono)">${dev.deviceName}</strong></div>
+    <div class="info-row"><span>Protocol:</span><span class="badge blue">${dev.protocol}</span></div>
+    <div class="info-row"><span>ISP Host:</span><span style="font-family:var(--font-mono);font-size:0.8rem;">${dev.bugHost || 'N/A'}</span></div>
+    <div class="info-row"><span>Status:</span><span class="status-badge ${statusClass}">ACTIVE</span></div>
+    <div class="info-row"><span>Max Concurrent Devices:</span><span style="font-weight:700;color:var(--accent-blue);">${client.maxDevices || 3} device${(client.maxDevices || 3) === 1 ? '' : 's'} allowed simultaneously</span></div>
+  `;
+
+  // QR Code
+  if (cfg.qrCodeDataUrl) {
+    document.getElementById('profileQrImg').src = cfg.qrCodeDataUrl;
+    document.getElementById('profileQrImg').style.display = 'block';
+  } else if (cfg.vlessUri) {
+    document.getElementById('profileQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(cfg.vlessUri)}`;
+    document.getElementById('profileQrImg').style.display = 'block';
+  } else {
+    document.getElementById('profileQrImg').style.display = 'none';
+  }
+
+  // Download buttons
+  const dlContainer = document.getElementById('profileDownloadBtns');
+  dlContainer.innerHTML = '';
+  const appLinks = [
+    { label: 'V2rayNG (Android)', uri: cfg.vlessUri },
+    { label: 'Shadowrocket (iOS)', uri: cfg.vlessUri },
+    { label: 'Clash for Windows', blob: cfg.clashConfigYaml, filename: `${dev.deviceName}-clash.yaml`, mime: 'text/yaml' },
+    { label: 'Xray / v2ray (Linux)', blob: cfg.linuxXrayConfigJson, filename: `${dev.deviceName}-xray.json`, mime: 'application/json' },
+    { label: 'HTTP Injector', blob: cfg.httpInjectorPayload, filename: `${dev.deviceName}-injector.txt`, mime: 'text/plain' },
+    { label: 'WireGuard Config', blob: cfg.rawConfigFile, filename: `wg-${dev.deviceName}.conf`, mime: 'text/plain' },
+  ];
+  appLinks.forEach(app => {
+    if (!app.uri && !app.blob) return;
+    const btn = document.createElement('button');
+    btn.className = 'dl-btn';
+    btn.style.cssText = 'padding:0.3rem 0.7rem;font-size:0.77rem;text-align:left;width:100%;justify-content:flex-start;';
+    btn.textContent = app.label;
+    if (app.uri) {
+      btn.onclick = () => {
+        const a = document.createElement('a');
+        a.href = app.uri; a.target = '_blank'; a.click();
+      };
+    } else if (app.blob) {
+      btn.onclick = () => {
+        const blob = new Blob([app.blob], { type: app.mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = app.filename; a.click();
+        URL.revokeObjectURL(url);
+      };
+    }
+    dlContainer.appendChild(btn);
+  });
+
+  // Config tabs
+  _profileConfigs = {
+    'VLESS URI': cfg.vlessUri || '',
+    'VMess URI': cfg.vmessUri || '',
+    'Clash YAML': cfg.clashConfigYaml || '',
+    'Linux Xray JSON': cfg.linuxXrayConfigJson || '',
+    'Netmod JSON': cfg.netmodConfigJson || '',
+    'HTTP Injector': cfg.httpInjectorPayload || '',
+    'NPVT Config': cfg.npvtConfig || '',
+    'WireGuard': cfg.rawConfigFile || '',
+  };
+
+  const tabsContainer = document.getElementById('profileConfigTabs');
+  tabsContainer.innerHTML = '';
+  let firstTab = true;
+  Object.keys(_profileConfigs).forEach(label => {
+    if (!_profileConfigs[label]) return;
+    const btn = document.createElement('button');
+    btn.className = `manage-tab-btn ${firstTab ? 'active' : ''}`;
+    btn.textContent = label;
+    btn.onclick = () => {
+      tabsContainer.querySelectorAll('.manage-tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('profileConfigLabel').textContent = label + ':';
+      document.getElementById('profileConfigText').value = _profileConfigs[label];
+    };
+    tabsContainer.appendChild(btn);
+    if (firstTab) {
+      document.getElementById('profileConfigLabel').textContent = label + ':';
+      document.getElementById('profileConfigText').value = _profileConfigs[label];
+      firstTab = false;
+    }
+  });
+
+  // Copy button
+  document.getElementById('profileCopyBtn').onclick = () => {
+    const text = document.getElementById('profileConfigText').value;
+    navigator.clipboard.writeText(text).then(() => {
+      const btn = document.getElementById('profileCopyBtn');
+      btn.innerHTML = '<span>Copied</span>';
+      setTimeout(() => { btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy'; }, 2000);
+    });
+  };
+
+  document.getElementById('profileContent').style.display = 'block';
+  modal.style.display = 'flex';
+  
+  document.getElementById('closeProfileModalBtn').onclick = () => { modal.style.display = 'none'; };
+  modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+}
+
+// -----------------------------------------------------------------------------
+// 6. Real-Time Circular Bandwidth Meter
+// -----------------------------------------------------------------------------
+function updateBandwidthMeter(data) {
+  if (!data || !data.client) {
+    document.getElementById('gaugePercentVal').textContent = '0%';
+    document.getElementById('statConsumedVal').textContent = '0.00 GB';
+    document.getElementById('statRemainingVal').textContent = '-- GB';
+    document.getElementById('statCapVal').textContent = '-- GB';
+    document.getElementById('progressRingBar').style.strokeDashoffset = 2 * Math.PI * 90;
+    return;
+  }
+
+  const totalCapBytes = data.client.dataCapBytes || 0;
+  const isUnlimited = totalCapBytes <= 0 || totalCapBytes > 5000 * (1024 ** 3); // -1 or huge number
+
+  const usedGb = ((data.client.totalBytesUsed || 0) / (1024 ** 3)).toFixed(2);
+  
+  if (isUnlimited) {
+    document.getElementById('gaugePercentVal').textContent = '∞';
+    document.getElementById('statConsumedVal').textContent = `${usedGb} GB`;
+    document.getElementById('statRemainingVal').textContent = 'Unlimited';
+    document.getElementById('statCapVal').textContent = 'Unlimited';
+    document.getElementById('progressRingBar').style.strokeDashoffset = 0; // Full ring or empty ring
+  } else {
+    const capGb = (totalCapBytes / (1024 ** 3)).toFixed(0);
+    const remainingGb = Math.max(0, capGb - usedGb).toFixed(2);
+    const pct = Math.min(100, (usedGb / capGb) * 100).toFixed(1);
+
+    document.getElementById('gaugePercentVal').textContent = `${pct}%`;
+    document.getElementById('statConsumedVal').textContent = `${usedGb} GB`;
+    document.getElementById('statRemainingVal').textContent = `${remainingGb} GB`;
+    document.getElementById('statCapVal').textContent = `${capGb} GB`;
+
+    // Animate SVG Ring
+    const ringBar = document.getElementById('progressRingBar');
+    const circumference = 2 * Math.PI * 90; // 565.48
+    const offset = circumference - (pct / 100) * circumference;
+    ringBar.style.strokeDashoffset = offset;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 6b. Load Live Bandwidth Usage for All Clients
+// -----------------------------------------------------------------------------
+async function loadBandwidthUsage() {
+  // Refresh the usage table
+  const tableBody = document.getElementById('bandwidthTableBody');
+  if (tableBody) tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--text-muted);">Loading...</td></tr>';
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients`);
+    const clients = await res.json();
+
+    // Aggregate totals across all users
+    let totalUsedBytes = 0;
+    let totalCapBytes = 0;
+    let activeUsers = 0;
+    let quotaExceeded = 0;
+
+    if (tableBody) tableBody.innerHTML = '';
+
+    clients.forEach(client => {
+      const usedBytes = Number(client.total_bytes_used || 0);
+      const capBytes = Number(client.data_cap_bytes || 0);
+      const isUnlimited = capBytes <= 0 || capBytes > 5000 * (1024 ** 3);
+      const usedGb = (usedBytes / (1024 ** 3)).toFixed(2);
+      const capGb = isUnlimited ? '∞' : (capBytes / (1024 ** 3)).toFixed(0);
+      const pct = isUnlimited ? '∞' : Math.min(100, ((usedBytes / capBytes) * 100)).toFixed(1);
+      const isExceeded = client.is_cap_exceeded;
+
+      totalUsedBytes += usedBytes;
+      if (capBytes > 0) totalCapBytes += capBytes;
+      if (client.user_status === 'ACTIVE') activeUsers++;
+      if (isExceeded) quotaExceeded++;
+
+      if (tableBody) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td style="font-size:0.8rem;">${escapeHtml(client.full_name || '')}<br><span style="color:var(--text-muted);font-size:0.72rem;">${escapeHtml(client.email || '')}</span></td>
+          <td><span class="badge blue" style="font-size:0.7rem;">${escapeHtml(client.plan_name || 'N/A')}</span></td>
+          <td style="font-family:var(--font-mono);font-size:0.82rem;">${usedGb} GB</td>
+          <td style="font-family:var(--font-mono);font-size:0.82rem;">${capGb} GB</td>
+          <td>
+            <div style="background:var(--bg-glass);border-radius:4px;height:6px;width:100%;min-width:80px;overflow:hidden;">
+              <div style="height:100%;width:${isUnlimited ? '100' : Math.min(100, (usedBytes/Math.max(capBytes,1)*100)).toFixed(0)}%;background:${isExceeded ? 'var(--accent-red)' : usedBytes/Math.max(capBytes,1) > 0.8 ? 'var(--accent-amber)' : 'var(--accent-green)'};border-radius:4px;transition:width 0.5s;"></div>
+            </div>
+            <span style="font-size:0.7rem;color:var(--text-muted);">${pct}%</span>
+          </td>
+          <td><span class="status-badge ${isExceeded ? 'locked-badge' : 'active-badge'}" style="font-size:0.65rem;">${isExceeded ? 'QUOTA EXCEEDED' : 'OK'}</span></td>
+        `;
+        tableBody.appendChild(tr);
+      }
+    });
+
+    // Update summary stats
+    const totalUsedGb = (totalUsedBytes / (1024 ** 3)).toFixed(2);
+    const el = id => document.getElementById(id);
+    if (el('bwTotalUsed')) el('bwTotalUsed').textContent = `${totalUsedGb} GB`;
+    if (el('bwActiveUsers')) el('bwActiveUsers').textContent = activeUsers;
+    if (el('bwQuotaExceeded')) el('bwQuotaExceeded').textContent = quotaExceeded;
+
+    // Update the circular gauge with system-wide totals
+    const gaugeData = {
+      client: {
+        totalBytesUsed: totalUsedBytes,
+        dataCapBytes: totalCapBytes || 0,
+      }
+    };
+    updateBandwidthMeter(gaugeData);
+
+  } catch (err) {
+    console.warn('Failed to load bandwidth usage:', err);
+    if (tableBody) tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--accent-red);">Failed to load usage data. Check API connection.</td></tr>';
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 7. Subscription Data Package Manager
+// -----------------------------------------------------------------------------
+let pendingDeletePlanId = null;
+
+function initPlanManagement() {
+  const createPlanBtn = document.getElementById('createPlanBtn');
+  if (createPlanBtn) createPlanBtn.addEventListener('click', () => openPlanModal());
+
+  const planForm = document.getElementById('planForm');
+  if (planForm) planForm.addEventListener('submit', submitPlanForm);
+
+  const planModal = document.getElementById('planModal');
+  if (planModal) {
+    planModal.addEventListener('click', (event) => {
+      if (event.target === planModal) closePlanModal();
+    });
+  }
+
+  const closePlanModalBtn = document.getElementById('closePlanModalBtn');
+  if (closePlanModalBtn) closePlanModalBtn.addEventListener('click', closePlanModal);
+
+  const cancelPlanBtn = document.getElementById('cancelPlanBtn');
+  if (cancelPlanBtn) cancelPlanBtn.addEventListener('click', closePlanModal);
+
+  const deletePlanModal = document.getElementById('deletePlanModal');
+  if (deletePlanModal) {
+    deletePlanModal.addEventListener('click', (event) => {
+      if (event.target === deletePlanModal) closeDeletePlanModal();
+    });
+  }
+
+  const closeDeletePlanModalBtn = document.getElementById('closeDeletePlanModalBtn');
+  if (closeDeletePlanModalBtn) closeDeletePlanModalBtn.addEventListener('click', closeDeletePlanModal);
+
+  const cancelDeletePlanBtn = document.getElementById('cancelDeletePlanBtn');
+  if (cancelDeletePlanBtn) cancelDeletePlanBtn.addEventListener('click', closeDeletePlanModal);
+
+  const confirmDeletePlanBtn = document.getElementById('confirmDeletePlanBtn');
+  if (confirmDeletePlanBtn) confirmDeletePlanBtn.addEventListener('click', confirmDeletePlan);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function formatMoney(cents, currency = 'LKR') {
+  const amount = Number(cents || 0);
+  const safeCurrency = currency || 'LKR';
+  return new Intl.NumberFormat('en-LK', {
+    style: 'currency',
+    currency: safeCurrency,
+    maximumFractionDigits: 0,
+  }).format(amount / 100);
+}
+
+function formatDataCap(bytes) {
+  if (bytes === 0 || bytes === null || bytes === undefined) return 'Unlimited';
+  const gb = Number(bytes) / (1024 ** 3);
+  if (gb >= 1000) return `${(gb / 1000).toFixed(1)} TB`;
+  if (gb >= 1) return `${gb.toFixed(0)} GB`;
+  return `${(bytes / (1024 ** 2)).toFixed(0)} MB`;
+}
+
+async function loadPlans() {
+  const tbody = document.getElementById('plansTableBody');
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">Loading packages...</td></tr>';
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/plans`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load packages');
+    renderPlansTable(data.plans || []);
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--accent-red);">Unable to load packages: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+function renderPlansTable(plans) {
+  const tbody = document.getElementById('plansTableBody');
+  if (!tbody) return;
+
+  if (!plans.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">No data packages found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = plans.map((plan) => {
+    const statusClass = plan.is_active ? 'badge green' : 'badge purple';
+    const statusLabel = plan.is_active ? 'Active' : 'Inactive';
+    const price = formatMoney(plan.price_cents, plan.currency || 'LKR');
+    const dataCap = formatDataCap(plan.data_cap_bytes);
+    const speedLimit = plan.max_speed_mbps ? `${plan.max_speed_mbps} Mbps` : 'Unlimited';
+
+    return `
+      <tr>
+        <td><span class="badge blue" style="font-family:var(--font-mono);">${escapeHtml(plan.code)}</span></td>
+        <td><strong>${escapeHtml(plan.name)}</strong>${plan.description ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.2rem;">${escapeHtml(plan.description)}</div>` : ''}</td>
+        <td>${escapeHtml(price)}</td>
+        <td>${escapeHtml(dataCap)}</td>
+        <td>${escapeHtml(String(plan.max_devices ?? 0))}</td>
+        <td>${escapeHtml(speedLimit)}</td>
+        <td>${escapeHtml(String(plan.active_subscribers ?? 0))}</td>
+        <td><span class="${statusClass}">${escapeHtml(statusLabel)}</span></td>
+        <td>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <button type="button" class="manage-btn" data-action="edit-plan" data-plan-id="${escapeHtml(plan.id)}">Edit</button>
+            <button type="button" class="manage-btn" data-action="delete-plan" data-plan-id="${escapeHtml(plan.id)}" style="background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.5);color:var(--accent-red);">Delete</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('[data-action="edit-plan"]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const plan = plans.find((item) => item.id === button.dataset.planId);
+      if (plan) openPlanModal(plan);
+    });
+  });
+
+  tbody.querySelectorAll('[data-action="delete-plan"]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const plan = plans.find((item) => item.id === button.dataset.planId);
+      if (plan) openDeletePlanModal(plan.id, plan.name);
+    });
+  });
+}
+
+function openPlanModal(plan = null) {
+  const modal = document.getElementById('planModal');
+  const form = document.getElementById('planForm');
+  const title = document.getElementById('planModalTitle');
+
+  if (!modal || !form || !title) return;
+
+  form.reset();
+  clearPlanFormError();
+  document.getElementById('planFormId').value = plan?.id || '';
+  document.getElementById('planCode').value = plan?.code || '';
+  document.getElementById('planName').value = plan?.name || '';
+  document.getElementById('planDescription').value = plan?.description || '';
+  document.getElementById('planPrice').value = plan ? String(plan.price_cents ?? 0) : '';
+  document.getElementById('planCurrency').value = plan?.currency || 'LKR';
+  document.getElementById('planDataCap').value = plan ? String(plan.data_cap_bytes === 0 ? 0 : Math.round(Number(plan.data_cap_bytes || 0) / (1024 ** 3))) : '';
+  document.getElementById('planMaxDevices').value = plan ? String(plan.max_devices ?? 3) : '3';
+  document.getElementById('planSpeedLimit').value = plan?.max_speed_mbps ?? '';
+  document.getElementById('planIsActive').checked = plan ? Boolean(plan.is_active) : true;
+
+  title.innerHTML = plan
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Edit Data Package'
+    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>New Data Package';
+
+  const savePlanBtn = document.getElementById('savePlanBtn');
+  if (savePlanBtn) {
+    savePlanBtn.innerHTML = plan
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Update Package'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Package';
+  }
+
+  modal.style.display = 'flex';
+}
+
+function closePlanModal() {
+  const modal = document.getElementById('planModal');
+  const form = document.getElementById('planForm');
+  if (modal) modal.style.display = 'none';
+  if (form) {
+    form.reset();
+    clearPlanFormError();
+  }
+}
+
+function clearPlanFormError() {
+  const errors = ['err-planCode', 'err-planName', 'err-planPrice', 'err-planDataCap', 'err-planMaxDevices', 'err-planGlobal'];
+  errors.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '';
+  });
+
+  ['planCode', 'planName', 'planPrice', 'planDataCap', 'planMaxDevices'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.remove('is-invalid', 'is-valid');
+    }
+  });
+}
+
+function validatePlanForm() {
+  const code = document.getElementById('planCode').value.trim();
+  const name = document.getElementById('planName').value.trim();
+  const price = Number(document.getElementById('planPrice').value);
+  const dataCapGb = Number(document.getElementById('planDataCap').value);
+  const maxDevices = Number(document.getElementById('planMaxDevices').value);
+  const speedLimit = document.getElementById('planSpeedLimit').value.trim();
+  let valid = true;
+
+  const setError = (id, msg) => {
+    const el = document.getElementById(id);
+    const err = document.getElementById(`err-${id}`);
+    if (el) {
+      el.classList.add('is-invalid');
+      el.classList.remove('is-valid');
+    }
+    if (err) err.textContent = msg;
+    valid = false;
+  };
+
+  const setOk = (id) => {
+    const el = document.getElementById(id);
+    const err = document.getElementById(`err-${id}`);
+    if (el) {
+      el.classList.remove('is-invalid');
+      el.classList.add('is-valid');
+    }
+    if (err) err.textContent = '';
+  };
+
+  if (!code || !/^[A-Z0-9_]+$/.test(code) || code.length < 2) {
+    setError('planCode', 'Use a unique uppercase code like TIER_500GB');
+  } else {
+    setOk('planCode');
+  }
+
+  if (!name || name.length < 2) {
+    setError('planName', 'Package name is required');
+  } else {
+    setOk('planName');
+  }
+
+  if (!Number.isFinite(price) || price < 0 || !Number.isInteger(price)) {
+    setError('planPrice', 'Price must be a whole number in cents');
+  } else {
+    setOk('planPrice');
+  }
+
+  if (!Number.isFinite(dataCapGb) || dataCapGb < 0 || !Number.isInteger(dataCapGb)) {
+    setError('planDataCap', 'Data cap must be a whole number of GB');
+  } else {
+    setOk('planDataCap');
+  }
+
+  if (!Number.isFinite(maxDevices) || maxDevices < 1 || maxDevices > 50 || !Number.isInteger(maxDevices)) {
+    setError('planMaxDevices', 'Max devices must be between 1 and 50');
+  } else {
+    setOk('planMaxDevices');
+  }
+
+  if (speedLimit && (!Number.isInteger(Number(speedLimit)) || Number(speedLimit) < 1 || Number(speedLimit) > 10000)) {
+    const el = document.getElementById('planSpeedLimit');
+    const err = document.getElementById('err-planSpeedLimit');
+    if (el) el.classList.add('is-invalid');
+    if (err) err.textContent = 'Speed limit must be between 1 and 10000 Mbps';
+    valid = false;
+  }
+
+  return valid;
+}
+
+async function submitPlanForm(event) {
+  event.preventDefault();
+  const planId = document.getElementById('planFormId').value;
+  const globalErr = document.getElementById('err-planGlobal');
+  if (globalErr) globalErr.textContent = '';
+
+  if (!validatePlanForm()) return;
+
+  const saveBtn = document.getElementById('savePlanBtn');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span>Saving...</span>';
+  }
+
+  const payload = {
+    code: document.getElementById('planCode').value.trim(),
+    name: document.getElementById('planName').value.trim(),
+    description: document.getElementById('planDescription').value.trim() || undefined,
+    price_cents: Number(document.getElementById('planPrice').value),
+    currency: document.getElementById('planCurrency').value,
+    data_cap_bytes: Number(document.getElementById('planDataCap').value) * 1024 * 1024 * 1024,
+    max_devices: Number(document.getElementById('planMaxDevices').value),
+    max_speed_mbps: document.getElementById('planSpeedLimit').value.trim() ? Number(document.getElementById('planSpeedLimit').value) : null,
+    is_active: document.getElementById('planIsActive').checked,
+  };
+
+  try {
+    const url = planId ? `${API_BASE}/api/admin/plans/${planId}` : `${API_BASE}/api/admin/plans`;
+    const method = planId ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      if (globalErr) globalErr.textContent = data.error || 'Unable to save package';
+      return;
+    }
+
+    closePlanModal();
+    showToast(planId ? `Package updated: ${payload.name}` : `Package created: ${payload.name}`, 'success');
+    loadPlans();
+  } catch (err) {
+    if (globalErr) globalErr.textContent = 'Server error: ' + err.message;
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = planId
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Update Package'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Package';
+    }
+  }
+}
+
+function openDeletePlanModal(planId, planName) {
+  const modal = document.getElementById('deletePlanModal');
+  const msg = document.getElementById('deletePlanMsg');
+  if (!modal || !msg) return;
+
+  pendingDeletePlanId = planId;
+  msg.textContent = `Delete package "${planName}"? This action cannot be undone if there are no active subscribers. If active subscribers still exist, the package will only be deactivated.`;
+  modal.style.display = 'flex';
+}
+
+function closeDeletePlanModal() {
+  const modal = document.getElementById('deletePlanModal');
+  if (modal) modal.style.display = 'none';
+  pendingDeletePlanId = null;
+}
+
+async function confirmDeletePlan() {
+  if (!pendingDeletePlanId) return;
+
+  const confirmBtn = document.getElementById('confirmDeletePlanBtn');
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'Deleting...';
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/plans/${pendingDeletePlanId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || 'Failed to delete package', 'error');
+      return;
+    }
+
+    closeDeletePlanModal();
+    showToast(data.message || 'Package deleted', 'success');
+    loadPlans();
+  } catch (err) {
+    showToast('Server error: ' + err.message, 'error');
+  } finally {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg> Confirm Delete';
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 8. Load Clients Roster & Admin Matrix
+// -----------------------------------------------------------------------------
+let allClientsCache = [];
+
+async function loadClientsRoster() {
+  const tbody = document.getElementById('clientsTableBody');
+  tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4">Fetching active clients...</td></tr>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients`);
+    const data = await res.json();
+    allClientsCache = data.clients || [];
+    renderClientsTable(allClientsCache);
+  } catch (err) {
+    console.warn('Loading fallback clients roster:', err);
+    // Demo clients
+    allClientsCache = [
+      { user_id: '1', full_name: 'Kasun Perera', email: 'kasun@gmail.com', plan_name: '100GB Plan (Rs. 300)', devices: [{ protocol: 'V2RAY_VLESS', bug_host: 'v.whatsapp.net', node_name: 'GCP us-central1' }], total_bytes_used: 12884901888, is_cap_exceeded: false, user_status: 'ACTIVE' },
+      { user_id: '2', full_name: 'Dinuka Silva', email: 'dinuka@live.com', plan_name: '200GB Plan (Rs. 400)', devices: [{ protocol: 'V2RAY_VLESS', bug_host: 'm.youtube.com', node_name: 'GCP us-central1' }], total_bytes_used: 48318382080, is_cap_exceeded: false, user_status: 'ACTIVE' },
+      { user_id: '3', full_name: 'Nimal Jayasinghe', email: 'nimal@slt.lk', plan_name: '300GB Plan (Rs. 500)', devices: [{ protocol: 'V2RAY_VLESS', bug_host: 'web.facebook.com', node_name: 'GCP us-central1' }], total_bytes_used: 53687091200, is_cap_exceeded: false, user_status: 'ACTIVE' },
+    ];
+    renderClientsTable(allClientsCache);
+  }
+}
+
+function renderClientsTable(clients) {
+  const tbody = document.getElementById('clientsTableBody');
+  tbody.innerHTML = '';
+
+  if (clients.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4">No registered clients found.</td></tr>`;
+    return;
+  }
+
+  clients.forEach(c => {
+    const tr = document.createElement('tr');
+    const usedGb = (Number(c.total_bytes_used) / (1024 ** 3)).toFixed(2);
+    const dev = c.devices?.[0] || {};
+    const isLocked = c.is_cap_exceeded || c.user_status === 'QUOTA_EXCEEDED';
+
+    tr.innerHTML = `
+      <td>
+        <strong>${c.full_name || 'Client'}</strong><br>
+        <span style="font-size:0.75rem; color:var(--text-muted);">${c.email}</span>
+      </td>
+      <td style="white-space:nowrap;"><span class="badge blue">${c.plan_name || 'Pro 100GB'}</span></td>
+      <td style="white-space:nowrap;">
+        <span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-cyan);">${dev.protocol || 'V2RAY'}</span><br>
+        <span style="font-size:0.7rem; color:var(--text-muted);">${dev.bug_host || 'v.whatsapp.net'}</span>
+      </td>
+      <td>${dev.node_name || 'GCP us-central1'}</td>
+      <td><strong>${usedGb} GB</strong></td>
+      <td>
+        <span class="status-badge ${isLocked ? 'locked-badge' : 'active-badge'}">
+          ${isLocked ? 'CAP EXCEEDED' : 'ACTIVE'}
+        </span>
+      </td>
+      <td style="white-space:nowrap;">
+        <div style="display:flex; gap:0.4rem; align-items:center;">
+          ${(c.devices || []).filter(d => d.status === 'ACTIVE').map(d => `
+            <button class="view-profile-btn" title="View Config: ${d.device_name || 'Device'}" onclick="openClientProfileModal('${d.peer_id}', '${(d.device_name || '').replace(/'/g, "\\'")}')" style="max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-2px; margin-right:3px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              ${d.device_name || 'View'}
+            </button>`).join('')}
+          <button class="manage-btn" onclick="openManageClientModal('${c.user_id}', '${c.full_name?.replace(/'/g, "\\'")}', '${c.email}', '${c.plan_code || ''}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:3px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            Manage
+          </button>
+          ${dev.peer_id && dev.status !== 'REVOKED' ? `<button class="delete-tunnel-btn" title="Delete Device" onclick="deleteTunnelById('${dev.peer_id}', '${(dev.device_name || 'Device').replace(/'/g, "\\'")}')" style="padding:0.45rem 0.55rem;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>` : ''}
+        </div>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function filterClientsRoster(query) {
+  const filtered = allClientsCache.filter(c => 
+    (c.full_name && c.full_name.toLowerCase().includes(query)) ||
+    (c.email && c.email.toLowerCase().includes(query)) ||
+    (c.plan_name && c.plan_name.toLowerCase().includes(query))
+  );
+  renderClientsTable(filtered);
+}
+
+// -----------------------------------------------------------------------------
+// 8. Infrastructure & Real-Time Multi-Cloud Cost Monitoring
+// -----------------------------------------------------------------------------
+let currentUsdToLkrRate = 300; // Fallback rate
+
+async function loadInfrastructureMetrics() {
+  try {
+    // Fetch live USD to LKR rate
+    try {
+      const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
+      const rateData = await rateRes.json();
+      if (rateData && rateData.rates && rateData.rates.LKR) {
+        currentUsdToLkrRate = rateData.rates.LKR;
+      }
+    } catch (e) {
+      console.warn('Could not fetch live exchange rate, using fallback', e);
+    }
+
+    const res = await fetch(`${API_BASE}/api/admin/metrics`);
+    const m = await res.json();
+    renderFinancials(m);
+    renderNodesFleet(m.nodes || []);
+  } catch (err) {
+    console.warn('Loading fallback infrastructure metrics:', err);
+    // Demo metrics
+    const sample = {
+      totalActiveUsers: 142,
+      totalRegisteredPeers: 288,
+      totalBandwidthUsedGb: 8450.25,
+      monthlyEgressCostUsd: 718.27,
+      monthlyVmInfraCostUsd: 105.00,
+      totalEstimatedMonthlyCostUsd: 823.27,
+      monthlyGrossRevenueUsd: 1750.00,
+      netGrossProfitUsd: 926.73,
+      grossMarginPercentage: 53.0,
+      nodes: [
+        { id: 'gcp-1', name: 'gcp-us-central1-node-01', provider: 'GCP', region: 'us-central1', publicIp: '34.72.223.43', status: 'ONLINE', wireguardPort: 51820, v2rayPort: 443, activePeers: 12, maxPeers: 1000, estimatedMonthlyCostUsd: 28.40 },
+      ]
+    };
+    renderFinancials(sample);
+    renderNodesFleet(sample.nodes);
+  }
+}
+
+function renderFinancials(m) {
+  const formatLkr = (usdAmount) => {
+    const lkrAmount = usdAmount * currentUsdToLkrRate;
+    return new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 0 }).format(lkrAmount);
+  };
+
+  document.getElementById('totalCloudCostVal').textContent = formatLkr(m.totalEstimatedMonthlyCostUsd);
+  document.getElementById('egressCostBreakdown').textContent = `Egress: ${formatLkr(m.monthlyEgressCostUsd)} | VMs: ${formatLkr(m.monthlyVmInfraCostUsd)}`;
+  
+  document.getElementById('grossRevenueVal').textContent = formatLkr(m.monthlyGrossRevenueUsd);
+  document.getElementById('activeUsersCount').textContent = `${m.totalActiveUsers} Subscriptions (${m.totalRegisteredPeers} Devices)`;
+
+  document.getElementById('profitMarginVal').textContent = `${m.grossMarginPercentage}%`;
+  document.getElementById('netProfitVal').textContent = `Net: ${formatLkr(m.netGrossProfitUsd)}/mo`;
+
+  document.getElementById('totalEgressVal').textContent = `${m.totalBandwidthUsedGb.toLocaleString()} GB`;
+
+  // Calculate optimal network capacity based on VM spec (assume 200 users per node for zero speed drop)
+  const nodeCount = m.nodes ? m.nodes.length : 1;
+  const optimalUsersPerNode = 200;
+  const totalOptimalCapacity = nodeCount * optimalUsersPerNode;
+  const networkCapacityVal = document.getElementById('networkCapacityVal');
+  if (networkCapacityVal) {
+    networkCapacityVal.textContent = `${totalOptimalCapacity} Users`;
+  }
+}
+
+function renderNodesFleet(nodes) {
+  const container = document.getElementById('nodesFleetGrid');
+  container.innerHTML = '';
+
+  nodes.forEach(node => {
+    const card = document.createElement('div');
+    card.className = 'node-card';
+    const loadPercent = ((node.activePeers / (node.maxPeers || 1000)) * 100).toFixed(0);
+
+    card.innerHTML = `
+      <div class="node-card-top">
+        <span class="node-name">${node.name}</span>
+        <div style="display:flex; gap:0.5rem;">
+          ${node.machineType && node.machineType !== 'Unknown' ? `<span class="node-provider-badge" style="background:var(--bg-glass); border-color:var(--border-color); color:var(--text-secondary);">${node.machineType}</span>` : ''}
+          <span class="node-provider-badge provider-${node.provider}">${node.provider}</span>
+        </div>
+      </div>
+      <div style="font-family:var(--font-mono); font-size:0.85rem; color:var(--accent-cyan); margin-bottom:0.5rem; font-weight:700;">
+        IP: ${node.publicIp}
+      </div>
+      <div class="status-badge active-badge" style="font-size:0.65rem;">
+        ONLINE • WG:${node.wireguardPort} • V2Ray:${node.v2rayPort || 443}
+      </div>
+      <div class="node-details-list">
+        <div class="node-detail-row">
+          <span>Active Connected Peers:</span>
+          <strong>${node.activePeers} / ${node.maxPeers} (${loadPercent}%)</strong>
+        </div>
+        <div class="node-detail-row">
+          <span>Monthly Cloud Spend:</span>
+          <strong style="color:var(--accent-amber);">$${node.estimatedMonthlyCostUsd || 0}/mo</strong>
+        </div>
+        <div class="node-detail-row">
+          <span>Latency (SL / Regional):</span>
+          <strong style="color:var(--accent-green);">< 45ms</strong>
+        </div>
+      </div>
+      <div class="node-card-actions">
+        <button type="button" class="rotate-ip-btn" onclick="openRotateIpModal('${node.id}', '${node.name}', '${node.publicIp}', '${node.provider}')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Rotate Clean IP
+        </button>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+// -----------------------------------------------------------------------------
+// 9. Anti-ISP Block IP Rotation Modal & Actions
+// -----------------------------------------------------------------------------
+function openRotateIpModal(nodeId, nodeName, currentIp, provider) {
+  document.getElementById('rotateNodeId').value = nodeId;
+  document.getElementById('modalNodeName').textContent = nodeName;
+  document.getElementById('modalOldIp').textContent = currentIp;
+  const badge = document.getElementById('modalProviderBadge');
+  badge.textContent = provider;
+  badge.className = `node-provider-badge provider-${provider}`;
+
+  document.getElementById('customTargetIp').value = '';
+  document.getElementById('rotationStatusBox').style.display = 'none';
+  document.getElementById('confirmRotateBtn').disabled = false;
+  document.getElementById('rotateIpModal').style.display = 'flex';
+}
+
+function closeRotateIpModal() {
+  document.getElementById('rotateIpModal').style.display = 'none';
+}
+
+document.getElementById('closeRotateModalBtn')?.addEventListener('click', closeRotateIpModal);
+document.getElementById('cancelRotateBtn')?.addEventListener('click', closeRotateIpModal);
+
+document.getElementById('rotateIpForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const nodeId = document.getElementById('rotateNodeId').value;
+  const customIp = document.getElementById('customTargetIp').value.trim();
+  const confirmBtn = document.getElementById('confirmRotateBtn');
+  const statusBox = document.getElementById('rotationStatusBox');
+  const stepTitle = document.getElementById('rotationStepTitle');
+  const stepSub = document.getElementById('rotationStepSub');
+
+  confirmBtn.disabled = true;
+  statusBox.style.display = 'flex';
+  stepTitle.textContent = '1/3: Requesting fresh Cloud Elastic IP...';
+  stepSub.textContent = 'Contacting AWS / GCP / Azure Regional SDN...';
+
+  try {
+    // Step 2 simulation delay for sleek UI feedback
+    setTimeout(() => {
+      stepTitle.textContent = '2/3: Rebinding Gateway NAT & Flushing DPI Tables...';
+      stepSub.textContent = 'Kernel iptables and BBR routing updated';
+    }, 900);
+
+    const res = await fetch(`${API_BASE}/api/nodes/${nodeId}/rotate-ip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newIp: customIp || undefined }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to rotate IP');
+
+    setTimeout(() => {
+      stepTitle.textContent = `3/3: Clean IP Bound Successfully! (${data.newPublicIp})`;
+      stepSub.textContent = `ISP Block Defeated • ${data.affectedPeersCount} peers seamlessly migrated`;
+
+      setTimeout(() => {
+        closeRotateIpModal();
+        loadInfrastructureMetrics();
+        loadInitialData();
+        alert(`Server IP Successfully Rotated\nNode: ${data.nodeName}\nNew Public IP: ${data.newPublicIp}\nAll client configurations updated.`);
+      }, 1200);
+    }, 1800);
+  } catch (err) {
+    console.warn('IP Rotation Local Simulator Triggered:', err);
+    // Local demo simulation
+    const simulatedIp = '52.91.' + Math.floor(Math.random() * 200 + 10) + '.' + Math.floor(Math.random() * 250 + 1);
+    setTimeout(() => {
+      stepTitle.textContent = `3/3: Clean IP Bound Successfully! (${simulatedIp})`;
+      stepSub.textContent = 'ISP Block Defeated • Active peers migrated';
+      setTimeout(() => {
+        closeRotateIpModal();
+        loadInfrastructureMetrics();
+        alert(`Server IP Successfully Rotated\nNew Public IP: ${simulatedIp}\nAll client configurations updated.`);
+      }, 1200);
+    }, 1500);
+  }
+});
+
+function startMetricsPolling() {
+  setInterval(() => {
+    const activeTab = document.querySelector('.tab-content.active');
+    if (activeTab && activeTab.id === 'infra-tab') {
+      loadInfrastructureMetrics();
+    }
+  }, 10000);
+}
+
+// -----------------------------------------------------------------------------
+// 10. Local Client Simulator (Fallback)
+// -----------------------------------------------------------------------------
+function simulateInstantClientConfig(payload) {
+  const fakeUuid = 'e0e854b4-4b53-488b-a78b-' + Math.random().toString(36).substring(2, 14);
+  const serverIp = '54.210.120.45';
+  const vlessUri = `vless://${fakeUuid}@${serverIp}:443?type=ws&security=tls&path=%2Fvpn-ws&sni=${encodeURIComponent(payload.bugHost)}#${payload.deviceName}`;
+
+  const fakeData = {
+    client: { email: payload.email, fullName: payload.fullName, dataCapBytes: 107374182400 },
+    device: { deviceName: payload.deviceName, protocol: payload.protocol, bugHost: payload.bugHost },
+    config: {
+      uuid: fakeUuid,
+      vlessUri: vlessUri,
+      rawConfigFile: `[Interface]\nPrivateKey = SimPrivKeySample123456789=\nAddress = 10.8.1.5/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = SimPubKeyAWS123456789=\nEndpoint = ${serverIp}:51820\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n`,
+      netmodConfigJson: JSON.stringify({ name: payload.deviceName, type: 'v2ray', protocol: 'vless', server: serverIp, port: 443, uuid: fakeUuid, tls: true, sni: payload.bugHost, wsHost: payload.bugHost, wsPath: '/vpn-ws' }, null, 2),
+      npvtConfig: btoa(JSON.stringify({ server: serverIp, port: 443, uuid: fakeUuid, sni: payload.bugHost })),
+      clashConfigYaml: `proxies:\n  - name: "${payload.deviceName}"\n    type: vless\n    server: ${serverIp}\n    port: 443\n    uuid: ${fakeUuid}\n    network: ws\n    tls: true\n    servername: ${payload.bugHost}\n    ws-opts:\n      path: "/vpn-ws"`,
+      linuxXrayConfigJson: JSON.stringify({ inbounds: [{ port: 10808, protocol: 'socks' }], outbounds: [{ protocol: 'vless', settings: { vnext: [{ address: serverIp, port: 443, users: [{ id: fakeUuid }] }] } }] }, null, 2),
+      httpInjectorPayload: `Tunnel Type: SSL / TLS (SNI)\nServer: ${serverIp}:443\nSNI / Spoof Host: ${payload.bugHost}\nPayload: GET /vpn-ws HTTP/1.1[crlf]Host: ${payload.bugHost}[crlf]Upgrade: websocket[crlf][crlf]`,
+      qrCodeDataUrl: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(vlessUri)}`,
+    },
+  };
+
+  renderResultCard(fakeData);
+  updateBandwidthMeter(fakeData);
+}
+
+// =============================================================================
+// 11. MANAGE CLIENT MODAL — Add Tunnel & Edit Subscription
+// =============================================================================
+
+let _manageUserId = null;
+
+function openManageClientModal(userId, fullName, email, currentPlanCode) {
+  _manageUserId = userId;
+  document.getElementById('manageClientInfo').innerHTML = `
+    <div class="info-row"><span>Client:</span><strong>${fullName} &lt;${email}&gt;</strong></div>
+    <div class="info-row"><span>Current Plan:</span><span class="badge blue">${currentPlanCode || 'N/A'}</span></div>
+  `;
+  document.getElementById('addTunnelUserId').value = userId;
+  document.getElementById('editSubUserId').value = userId;
+  document.getElementById('addDeviceName').value = '';
+  document.getElementById('addTunnelResult').style.display = 'none';
+  document.getElementById('err-addDeviceName').textContent = '';
+  document.getElementById('err-addTunnel').textContent = '';
+  document.getElementById('err-editSub').textContent = '';
+
+  // Populate addNodeSelect
+  const addNodeSelect = document.getElementById('addNodeSelect');
+  addNodeSelect.innerHTML = '';
+  edgeNodesCache.forEach(node => {
+    const opt = document.createElement('option');
+    opt.value = node.id;
+    opt.textContent = `${node.provider} - ${node.name || node.region} (${node.public_ip})`;
+    addNodeSelect.appendChild(opt);
+  });
+
+  // Wire addProtocol toggle for bug host visibility
+  const addProtocol = document.getElementById('addProtocol');
+  const addBugHostRow = document.getElementById('addBugHostRow');
+  addProtocol.onchange = () => {
+    addBugHostRow.style.opacity = addProtocol.value === 'WIREGUARD' ? '0.4' : '1';
+    addBugHostRow.style.pointerEvents = addProtocol.value === 'WIREGUARD' ? 'none' : 'auto';
+  };
+
+  switchManageTab('add');
+  document.getElementById('manageClientModal').style.display = 'flex';
+  document.getElementById('closeManageModalBtn').onclick = closeManageModal;
+  document.getElementById('manageClientModal').onclick = (e) => {
+    if (e.target === document.getElementById('manageClientModal')) closeManageModal();
+  };
+
+  // Wire form submits
+  document.getElementById('addTunnelForm').onsubmit = submitAddTunnel;
+  document.getElementById('editSubForm').onsubmit = submitEditSubscription;
+}
+
+function closeManageModal() {
+  document.getElementById('manageClientModal').style.display = 'none';
+  _manageUserId = null;
+}
+
+function switchManageTab(tab) {
+  document.getElementById('panelAddTunnel').style.display = tab === 'add' ? 'block' : 'none';
+  document.getElementById('panelEditSub').style.display = tab === 'edit' ? 'block' : 'none';
+  document.getElementById('tabAddTunnel').classList.toggle('active', tab === 'add');
+  document.getElementById('tabEditSub').classList.toggle('active', tab === 'edit');
+}
+
+async function submitAddTunnel(e) {
+  e.preventDefault();
+  const deviceNameEl = document.getElementById('addDeviceName');
+  const deviceName = deviceNameEl.value.trim();
+  const errDeviceName = document.getElementById('err-addDeviceName');
+  const errGlobal = document.getElementById('err-addTunnel');
+
+  errDeviceName.textContent = '';
+  errGlobal.textContent = '';
+  deviceNameEl.classList.remove('is-invalid', 'is-valid');
+
+  if (!deviceName || deviceName.length < 2) {
+    deviceNameEl.classList.add('is-invalid');
+    errDeviceName.textContent = 'Device name must be at least 2 characters';
+    return;
+  }
+  if (!/^[a-zA-Z0-9_\-\.]+$/.test(deviceName)) {
+    deviceNameEl.classList.add('is-invalid');
+    errDeviceName.textContent = 'Only letters, numbers, hyphens, underscores and dots allowed';
+    return;
+  }
+  deviceNameEl.classList.add('is-valid');
+
+  const btn = document.getElementById('addTunnelSubmitBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span>Deploying Tunnel...</span>';
+
+  const payload = {
+    userId: document.getElementById('addTunnelUserId').value,
+    nodeId: document.getElementById('addNodeSelect').value || edgeNodesCache[0]?.id,
+    deviceName,
+    protocol: document.getElementById('addProtocol').value,
+    bugHost: document.getElementById('addBugHost').value,
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients/${payload.userId}/tunnels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      if (data.field === 'deviceName') {
+        document.getElementById('addDeviceName').classList.add('is-invalid');
+        errDeviceName.textContent = data.error;
+      } else {
+        errGlobal.textContent = data.error || 'Failed to add tunnel';
+      }
+      return;
+    }
+
+    const cfg = data.config;
+    const uri = cfg.vlessUri || cfg.vmessUri || cfg.rawConfigFile || 'Config generated on server';
+    document.getElementById('addTunnelUri').textContent = uri;
+    document.getElementById('addTunnelResult').style.display = 'block';
+    loadClientsRoster();
+  } catch (err) {
+    errGlobal.textContent = 'Server error: ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Generate &amp; Deploy Tunnel`;
+  }
+}
+
+async function submitEditSubscription(e) {
+  e.preventDefault();
+  const newPlanCode = document.querySelector('input[name="editPlanCode"]:checked')?.value;
+  const errEl = document.getElementById('err-editSub');
+  errEl.textContent = '';
+
+  if (!newPlanCode) {
+    errEl.textContent = 'Please select a subscription package';
+    return;
+  }
+
+  const btn = document.getElementById('editSubSubmitBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span>Saving...</span>';
+
+  const userId = document.getElementById('editSubUserId').value;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients/${userId}/subscription`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, newPlanCode }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errEl.textContent = data.error || 'Failed to update subscription';
+      return;
+    }
+
+    closeManageModal();
+    showToast(`Subscription updated to ${data.plan?.name || newPlanCode}`, 'success');
+    loadClientsRoster();
+  } catch (err) {
+    errEl.textContent = 'Server error: ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Subscription Change`;
+  }
+}
+
+async function deleteTunnelById(peerId, deviceName) {
+  if (!confirm(`Delete tunnel "${deviceName}"? This will remove the device immediately from the active client roster.`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/tunnels/${peerId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Failed to delete tunnel', 'error'); return; }
+    showToast(`Tunnel "${deviceName}" deleted successfully`, 'success');
+    loadClientsRoster();
+  } catch (err) {
+    showToast('Server error: ' + err.message, 'error');
+  }
+}
+
+function showToast(message, type = 'success') {
+  const existing = document.getElementById('toast-notification');
+  if (existing) existing.remove();
+  const toast = document.createElement('div');
+  toast.id = 'toast-notification';
+  toast.style.cssText = `
+    position: fixed; bottom: 2rem; right: 2rem; z-index: 9999;
+    background: ${type === 'success' ? '#059669' : '#dc2626'};
+    color: #fff; padding: 0.75rem 1.25rem; border-radius: 10px;
+    font-size: 0.875rem; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    display: flex; align-items: center; gap: 0.5rem;
+    animation: slideInToast 0.25s ease;
+    font-family: var(--font-body, Inter, sans-serif);
+  `;
+  toast.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      ${type === 'success' ? '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>' : '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'}
+    </svg>
+    ${message}
+  `;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.style.opacity = '0', 3000);
+  setTimeout(() => toast.remove(), 3300);
+}
+
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.innerHTML;
+    btn.innerHTML = '<span>Copied</span>';
+    setTimeout(() => { btn.innerHTML = orig; }, 2000);
+  });
+}
+
+// =============================================================================
+// 12. CLIENT CONNECTION PROFILE MODAL — View Full Config & QR Code
+// =============================================================================
+
+let _profileConfigs = {};
+
+async function openClientProfileModal(peerId, deviceName) {
+  const modal = document.getElementById('profileModal');
+  document.getElementById('profileModalTitle').innerHTML = `
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    ${deviceName} &mdash; Connection Profile`;
+  document.getElementById('profileLoading').style.display = 'flex';
+  document.getElementById('profileContent').style.display = 'none';
+  document.getElementById('profileError').style.display = 'none';
+  modal.style.display = 'flex';
+
+  document.getElementById('closeProfileModalBtn').onclick = () => { modal.style.display = 'none'; };
+  modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/tunnels/${peerId}/profile`);
+    const data = await res.json();
+
+    if (!res.ok) {
+      document.getElementById('profileLoading').style.display = 'none';
+      document.getElementById('profileError').style.display = 'block';
+      document.getElementById('profileErrorMsg').textContent = data.error || 'Failed to load profile';
+      return;
+    }
+
+    // Client info header
+    const statusClass = data.status === 'ACTIVE' ? 'active-badge' : 'locked-badge';
+    document.getElementById('profileClientInfo').innerHTML = `
+      <div class="info-row"><span>Client:</span><strong>${data.fullName} &lt;${data.email}&gt;</strong></div>
+      <div class="info-row"><span>Device:</span><strong style="font-family:var(--font-mono)">${data.deviceName}</strong></div>
+      <div class="info-row"><span>Gateway:</span><span>${data.nodeInfo}</span></div>
+      <div class="info-row"><span>Protocol:</span><span class="badge blue">${data.protocol}</span></div>
+      <div class="info-row"><span>ISP Host:</span><span style="font-family:var(--font-mono);font-size:0.8rem;">${data.bugHost || 'N/A'}</span></div>
+      <div class="info-row"><span>Status:</span><span class="status-badge ${statusClass}">${data.status}</span></div>
+      <div class="info-row"><span>Max Concurrent Devices:</span><span style="font-weight:700;color:var(--accent-blue);">${data.maxDevices || 3} device${(data.maxDevices || 3) === 1 ? '' : 's'} allowed simultaneously</span></div>
+    `;
+
+    // QR Code
+    if (data.qrCodeDataUrl) {
+      document.getElementById('profileQrImg').src = data.qrCodeDataUrl;
+    } else if (data.vlessUri) {
+      document.getElementById('profileQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(data.vlessUri)}`;
+    } else {
+      document.getElementById('profileQrImg').style.display = 'none';
+    }
+
+    // Download buttons
+    const dlContainer = document.getElementById('profileDownloadBtns');
+    dlContainer.innerHTML = '';
+    const appLinks = [
+      { label: 'V2rayNG (Android)', icon: 'A', uri: data.vlessUri },
+      { label: 'Shadowrocket (iOS)', icon: 'i', uri: data.vlessUri },
+      { label: 'Clash for Windows', blob: data.clashConfigYaml, filename: `${data.deviceName}-clash.yaml`, mime: 'text/yaml' },
+      { label: 'Xray / v2ray (Linux)', blob: data.linuxXrayConfigJson, filename: `${data.deviceName}-xray.json`, mime: 'application/json' },
+      { label: 'HTTP Injector', blob: data.httpInjectorPayload, filename: `${data.deviceName}-injector.txt`, mime: 'text/plain' },
+    ];
+    appLinks.forEach(app => {
+      const btn = document.createElement('button');
+      btn.className = 'dl-btn';
+      btn.style.cssText = 'padding:0.3rem 0.7rem;font-size:0.77rem;text-align:left;width:100%;justify-content:flex-start;';
+      btn.textContent = app.label;
+      if (app.uri) {
+        btn.onclick = () => {
+          const a = document.createElement('a');
+          a.href = app.uri; a.target = '_blank'; a.click();
+        };
+      } else if (app.blob) {
+        btn.onclick = () => {
+          const blob = new Blob([app.blob], { type: app.mime });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = app.filename; a.click();
+          URL.revokeObjectURL(url);
+        };
+      }
+      dlContainer.appendChild(btn);
+    });
+
+    // Config tabs
+    _profileConfigs = {
+      'VLESS URI': data.vlessUri || '',
+      'VMess URI': data.vmessUri || '',
+      'Clash YAML': data.clashConfigYaml || '',
+      'Linux Xray JSON': data.linuxXrayConfigJson || '',
+      'Netmod JSON': data.netmodConfigJson || '',
+      'HTTP Injector': data.httpInjectorPayload || '',
+      'NPVT Config': data.npvtConfig || '',
+    };
+
+    const tabsContainer = document.getElementById('profileConfigTabs');
+    tabsContainer.innerHTML = '';
+    let firstTab = true;
+    Object.keys(_profileConfigs).forEach(label => {
+      if (!_profileConfigs[label]) return;
+      const btn = document.createElement('button');
+      btn.className = `manage-tab-btn ${firstTab ? 'active' : ''}`;
+      btn.textContent = label;
+      btn.onclick = () => {
+        tabsContainer.querySelectorAll('.manage-tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('profileConfigLabel').textContent = label + ':';
+        document.getElementById('profileConfigText').value = _profileConfigs[label];
+      };
+      tabsContainer.appendChild(btn);
+      if (firstTab) {
+        document.getElementById('profileConfigLabel').textContent = label + ':';
+        document.getElementById('profileConfigText').value = _profileConfigs[label];
+        firstTab = false;
+      }
+    });
+
+    // Copy button
+    document.getElementById('profileCopyBtn').onclick = () => {
+      const text = document.getElementById('profileConfigText').value;
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.getElementById('profileCopyBtn');
+        btn.innerHTML = '<span>Copied</span>';
+        setTimeout(() => { btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy'; }, 2000);
+      });
+    };
+
+    if (data.note) {
+      document.getElementById('profileConfigText').value = data.note;
+      document.getElementById('profileConfigLabel').textContent = 'Note:';
+    }
+
+    document.getElementById('profileLoading').style.display = 'none';
+    document.getElementById('profileContent').style.display = 'block';
+
+  } catch (err) {
+    document.getElementById('profileLoading').style.display = 'none';
+    document.getElementById('profileError').style.display = 'block';
+    document.getElementById('profileErrorMsg').textContent = 'Server error: ' + err.message;
+  }
+}

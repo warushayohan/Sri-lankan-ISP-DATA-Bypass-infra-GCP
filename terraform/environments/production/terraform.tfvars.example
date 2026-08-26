@@ -1,0 +1,14 @@
+environment       = "production"
+
+# AWS
+aws_region        = "us-east-1"
+aws_instance_type = "t3.medium" # Use c6i.large or c7g.medium for production 10Gbps+ workloads
+
+# GCP
+gcp_project_id    = "your-gcp-project-id"
+gcp_region        = "us-central1"
+gcp_zone          = "us-central1-a"
+
+# Azure
+azure_location    = "eastus"
+azure_resource_group = "rg-vpn-prod-eastus"

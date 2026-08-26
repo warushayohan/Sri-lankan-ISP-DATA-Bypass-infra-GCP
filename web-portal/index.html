@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Telecom VPN | Enterprise Edge Control Plane & Onboarding Portal</title>
+  <meta name="description" content="Automated commercial WireGuard and V2Ray/SNI social package tunneling platform with real-time multi-cloud bandwidth and cost monitoring.">
+  
+  <!-- Modern Professional Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="light-theme">
+  <!-- Navigation Header -->
+  <header class="app-header">
+    <div class="header-container">
+
+
+      <!-- Cloud Nodes Status Indicators -->
+      <div class="nodes-status-bar" id="nodesStatusBar">
+        <div class="node-pill gcp-pill"><span class="status-dot online"></span> GCP us-central1</div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="nav-tabs">
+        <button class="nav-btn active" data-tab="onboard-tab" id="navOnboard">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          Client Onboarding
+        </button>
+         <button class="nav-btn" data-tab="admin-tab" id="navAdmin">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Clients Roster
+        </button>
+            <button class="nav-btn" data-tab="plans-tab" id="navPlans">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          Data Packages
+        </button>
+        <button class="nav-btn" data-tab="usage-tab" id="navUsage">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          Bandwidth Gauge
+        </button>
+        <button class="nav-btn" data-tab="infra-tab" id="navInfra">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          Infra & Cost Monitor
+        </button>
+    
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Application Body -->
+  <main class="main-container">
+    
+    <!-- ===================================================================== -->
+    <!-- TAB 1: CLIENT ONBOARDING & CONFIG GENERATOR -->
+    <!-- ===================================================================== -->
+    <section class="tab-content active" id="onboard-tab">
+      
+
+      <div class="onboard-grid">
+        <!-- Onboarding Wizard Card -->
+        <div class="glass-card wizard-card">
+          <div class="card-header">
+            <h2 class="card-title">1. Create New Client Tunnel</h2>
+            <span class="card-badge">Instant Provisioning</span>
+          </div>
+
+          <form id="clientOnboardForm" class="wizard-form" novalidate>
+            <!-- Client Info -->
+            <div class="form-row">
+              <div class="form-group">
+                <label for="clientEmail">Client Email Address</label>
+                <input type="email" id="clientEmail" placeholder="client@example.com" required>
+                <span class="field-error" id="err-email"></span>
+              </div>
+              <div class="form-group">
+                <label for="clientFullName">Client Full Name</label>
+                <input type="text" id="clientFullName" placeholder="e.g. Kasun Perera" required>
+                <span class="field-error" id="err-fullName"></span>
+              </div>
+            </div>
+
+            <!-- Plan Tier Selection -->
+            <div class="form-group">
+              <label>Subscription Data Package</label>
+              <div class="plan-selector-grid">
+                <label class="plan-card">
+                  <input type="radio" name="planCode" value="TIER_100GB">
+                  <div class="plan-card-body">
+                    <span class="plan-name">Stable Tunnel</span>
+                    <span class="plan-cap">100 GB</span>
+                    <span class="plan-price">Rs. 300</span>
+                  </div>
+                </label>
+                <label class="plan-card">
+                  <input type="radio" name="planCode" value="TIER_200GB">
+                  <div class="plan-card-body">
+                    <span class="plan-name">Stable Tunnel</span>
+                    <span class="plan-cap">200 GB</span>
+                    <span class="plan-price">Rs. 400</span>
+                  </div>
+                </label>
+                <label class="plan-card">
+                  <input type="radio" name="planCode" value="TIER_300GB">
+                  <div class="plan-card-body">
+                    <span class="plan-name">Stable Tunnel</span>
+                    <span class="plan-cap">300 GB</span>
+                    <span class="plan-price">Rs. 500</span>
+                  </div>
+                </label>
+                <label class="plan-card selected">
+                  <input type="radio" name="planCode" value="TIER_UNLIMITED" checked>
+                  <div class="plan-card-body">
+                    <span class="popular-ribbon">POPULAR</span>
+                    <span class="plan-name">Stable Tunnel</span>
+                    <span class="plan-cap">Unlimited GB</span>
+                    <span class="plan-price">Rs. 600</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Platform / OS Selector -->
+            <div class="form-group">
+              <label>Target Operating System</label>
+              <div class="os-selector-grid" id="osSelector">
+                <button type="button" class="os-btn active" data-os="ios">
+                  <span class="os-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.62-.75 1.04-1.8 0.93-2.85-.9.04-1.99.6-2.61 1.34-.55.63-1.03 1.68-.9 2.7 1 .08 2.04-.51 2.58-1.19z"/></svg>
+                  </span>
+                  <span class="os-label">Apple iOS</span>
+                  <span class="os-sub">NPV / V2Box</span>
+                </button>
+                <button type="button" class="os-btn" data-os="android">
+                  <span class="os-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.551 0 .9993.4482.9993.9993.0001.5511-.4483.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.411 13.8533 8.083 12 8.083c-1.8534 0-3.5902.328-5.1368.8667L4.8409 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3432-4.1021-2.6889-7.5743-6.1185-9.4396"/></svg>
+                  </span>
+                  <span class="os-label">Android</span>
+                  <span class="os-sub">v2rayNG / Netmod</span>
+                </button>
+                <button type="button" class="os-btn" data-os="windows">
+                  <span class="os-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.551H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.951-1.801"/></svg>
+                  </span>
+                  <span class="os-label">Windows</span>
+                  <span class="os-sub">Netmod PC (.nm)</span>
+                </button>
+                <button type="button" class="os-btn" data-os="mac">
+                  <span class="os-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  </span>
+                  <span class="os-label">macOS</span>
+                  <span class="os-sub">V2Box / Clash</span>
+                </button>
+                <button type="button" class="os-btn" data-os="linux">
+                  <span class="os-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  </span>
+                  <span class="os-label">Linux</span>
+                  <span class="os-sub">Xray / WG CLI</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Protocol & Package Selection -->
+            <div class="form-row">
+              <div class="form-group">
+                <label for="tunnelProtocol">Tunnel Protocol Mode</label>
+                <select id="tunnelProtocol">
+                  <option value="V2RAY_VLESS" selected>V2Ray / VLESS WebSocket+TLS (Port 443 - ISP Social Bypass)</option>
+                </select>
+              </div>
+              <div class="form-group" id="bugHostContainer">
+                <label for="bugHostSelect">ISP Unlimited Package (SNI Host)</label>
+                <select id="bugHostSelect">
+                  <option value="v.whatsapp.net" selected>Airtel / Dialog / Mobitel / Hutch WhatsApp Unlimited (v.whatsapp.net)</option>
+                  <option value="web.facebook.com">Dialog / Mobitel / Hutch Facebook Unlimited (web.facebook.com)</option>
+                  <option value="m.youtube.com">Airtel / Dialog / Mobitel / Hutch YouTube Unlimited (m.youtube.com)</option>
+                  <option value="images.zoom.us">Dialog Zoom / Work Unlimited (images.zoom.us)</option>
+                  <option value="teams.microsoft.com">Mobitel MS Teams / Work Package (teams.microsoft.com)</option>
+                  <option value="custom">Custom Bug Host Domain...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group" id="customHostGroup" style="display:none;">
+              <label for="customBugHost">Custom SNI Host Domain</label>
+              <input type="text" id="customBugHost" placeholder="e.g. cdn.example.com">
+            </div>
+
+            <!-- Edge Gateway Location -->
+            <div class="form-group">
+              <label for="nodeSelect">Cloud Gateway Server</label>
+              <select id="nodeSelect" required>
+                <option value="" disabled selected>Loading Cloud Gateways...</option>
+              </select>
+              <span class="field-error" id="err-node"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="deviceNameInput">Device Name</label>
+              <input type="text" id="deviceNameInput" value="My-Primary-Device" required maxlength="50" placeholder="e.g. Samsung-S24, iPhone-15">
+              <span class="field-error" id="err-deviceName"></span>
+            </div>
+
+            <button type="submit" class="primary-btn" id="generateBtn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Generate &amp; Deploy Client Tunnel
+            </button>
+          </form>
+        </div>
+
+
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: LIVE BANDWIDTH & QUOTA GAUGE -->
+    <!-- ===================================================================== -->
+    <section class="tab-content" id="usage-tab">
+      <div class="hero-section">
+        <h1 class="hero-heading">Real-Time Bandwidth & Quota Telemetry</h1>
+        <p class="hero-description">Atomic in-memory Redis telemetry monitoring usage against the active monthly quota tier.</p>
+      </div>
+
+      <div class="usage-dashboard-grid">
+        <!-- Circular Gauge Card -->
+        <div class="glass-card gauge-card">
+          <h2 class="card-title text-center">Monthly Bandwidth Consumption</h2>
+          
+          <div class="circular-meter-container">
+            <svg class="progress-ring" width="220" height="220">
+              <circle class="progress-ring-bg" stroke="#e2e8f0" stroke-width="12" fill="transparent" r="90" cx="110" cy="110"/>
+              <circle id="progressRingBar" class="progress-ring-bar" stroke="#2563eb" stroke-width="12" stroke-linecap="round" fill="transparent" r="90" cx="110" cy="110"/>
+            </svg>
+            <div class="gauge-center-text">
+              <span class="gauge-percent" id="gaugePercentVal">0%</span>
+              <span class="gauge-sublabel">DATA CAP CONSUMED</span>
+            </div>
+          </div>
+
+          <div class="gauge-stats-row">
+            <div class="stat-box">
+              <span class="stat-label">Consumed Data</span>
+              <span class="stat-val" id="statConsumedVal">0.00 GB</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Remaining Data</span>
+              <span class="stat-val" id="statRemainingVal">-- GB</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Data Cap Limit</span>
+              <span class="stat-val" id="statCapVal">-- GB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bandwidth Analytics & Status Card -->
+        <div class="glass-card quota-status-card">
+          <h2 class="card-title">Quota Enforcement Policy</h2>
+          
+          <div class="quota-rules-list">
+            <div class="rule-item">
+              <div class="rule-icon info">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              </div>
+              <div class="rule-details">
+                <strong>Real-Time Telemetry Tracking</strong>
+                <p>Bandwidth usage deltas are captured every 5 seconds via Redis atomic counters.</p>
+              </div>
+            </div>
+            <div class="rule-item">
+              <div class="rule-icon warn">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </div>
+              <div class="rule-details">
+                <strong>80% &amp; 95% Quota Warning Thresholds</strong>
+                <p>Automated threshold notifications activate as client consumption approaches subscription limits.</p>
+              </div>
+            </div>
+            <div class="rule-item">
+              <div class="rule-icon lock">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </div>
+              <div class="rule-details">
+                <strong>100% Data Cap Auto-Disconnect</strong>
+                <p>Tunnel sessions are automatically locked upon full quota consumption to prevent billing overages.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="cycle-info-box">
+            <span class="cycle-title">Billing Cycle End Date:</span>
+            <span class="cycle-date" id="billingCycleEndDate">In 28 Days</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary Stats Bar -->
+      <div style="display:flex;gap:1rem;margin-top:1.5rem;flex-wrap:wrap;">
+        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
+          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Total Consumed (All Clients)</div>
+          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-blue);font-family:var(--font-mono);" id="bwTotalUsed">— GB</div>
+        </div>
+        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
+          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Active Subscribers</div>
+          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-green);font-family:var(--font-mono);" id="bwActiveUsers">—</div>
+        </div>
+        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
+          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Quota Exceeded</div>
+          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-red);font-family:var(--font-mono);" id="bwQuotaExceeded">—</div>
+        </div>
+        <div style="display:flex;align-items:center;">
+          <button class="secondary-btn" onclick="loadBandwidthUsage()" style="height:fit-content;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <!-- Per-Client Bandwidth Table -->
+      <div class="glass-card" style="margin-top:1rem;">
+        <h2 class="card-title" style="margin-bottom:1rem;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px;"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Per-Client Data Consumption
+        </h2>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Plan</th>
+                <th>Used</th>
+                <th>Cap</th>
+                <th>Usage Bar</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="bandwidthTableBody">
+              <tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--text-muted);">Click "Refresh" or switch to this tab to load usage data.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: ADMIN CLIENT MANAGEMENT -->
+    <!-- ===================================================================== -->
+    <section class="tab-content" id="admin-tab">
+      <div class="hero-section">
+        <h1 class="hero-heading">Registered Clients Roster</h1>
+        <p class="hero-description">View, search, and manage registered VPN clients across active cloud gateways.</p>
+      </div>
+
+      <div class="glass-card roster-card">
+        <div class="roster-toolbar">
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="clientSearchInput" placeholder="Search by name, email, or device...">
+          </div>
+          <button class="secondary-btn" id="refreshClientsBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh List
+          </button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table" id="clientsTable">
+            <thead>
+              <tr>
+                <th>Client Name &amp; Email</th>
+                <th>Plan Tier</th>
+                <th>Protocol &amp; Host</th>
+                <th>Edge Gateway</th>
+                <th>Data Consumed</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="clientsTableBody">
+              <tr><td colspan="7" class="text-center py-4">Loading active clients...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: INFRASTRUCTURE & COST MONITOR -->
+    <!-- ===================================================================== -->
+    <section class="tab-content" id="infra-tab">
+      <div class="hero-section">
+        <h1 class="hero-heading">Infrastructure & Cost Monitor</h1>
+        <p class="hero-description">Real-time spend analytics, unit egress costs, and operational health telemetry.</p>
+      </div>
+
+      <!-- Financial Metric Cards -->
+      <div class="financial-grid" id="financialGrid">
+        <div class="glass-card stat-card">
+          <div class="stat-card-header">
+            <span>Estimated Cloud Cost</span>
+            <span class="badge blue">Infrastructure</span>
+          </div>
+          <div class="stat-card-value" id="totalCloudCostVal">$0.00</div>
+          <div class="stat-card-sub" id="egressCostBreakdown">Egress &amp; VM Compute</div>
+        </div>
+
+        <div class="glass-card stat-card">
+          <div class="stat-card-header">
+            <span>Monthly Subscription Revenue</span>
+            <span class="badge green">MRR</span>
+          </div>
+          <div class="stat-card-value" id="grossRevenueVal">$0.00</div>
+          <div class="stat-card-sub" id="activeUsersCount">0 Active Subscriptions</div>
+        </div>
+
+        <div class="glass-card stat-card">
+          <div class="stat-card-header">
+            <span>Gross Profit Margin</span>
+            <span class="badge purple">Margin %</span>
+          </div>
+          <div class="stat-card-value" id="profitMarginVal">0%</div>
+          <div class="stat-card-sub" id="netProfitVal">Net: $0.00/mo</div>
+        </div>
+
+        <div class="glass-card stat-card">
+          <div class="stat-card-header">
+            <span>Total Egress Transferred</span>
+            <span class="badge cyan">Traffic</span>
+          </div>
+          <div class="stat-card-value" id="totalEgressVal">0.00 GB</div>
+          <div class="stat-card-sub">Aggregated Bandwidth</div>
+        </div>
+
+        <div class="glass-card stat-card">
+          <div class="stat-card-header">
+            <span>Optimal Max Capacity</span>
+            <span class="badge amber">Users</span>
+          </div>
+          <div class="stat-card-value" id="networkCapacityVal">0 Users</div>
+          <div class="stat-card-sub" id="networkCapacitySub">For zero speed drop</div>
+        </div>
+      </div>
+
+      <!-- Anti-ISP Block Recovery Action Banner -->
+      <div class="anti-block-banner">
+        <div class="banner-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        </div>
+        <div class="banner-text">
+          <strong>ISP Anti-DPI Resilience System (Dialog / Mobitel / SLT)</strong>
+          <p>If network operators restrict access to a server IP, use <strong>Rotate Clean IP</strong> on the edge node below to allocate a fresh public IPv4 address with zero downtime.</p>
+        </div>
+      </div>
+
+      <!-- Multi-Cloud Nodes Matrix -->
+      <div class="glass-card nodes-matrix-card">
+        <div class="card-header">
+          <h2 class="card-title">Live Edge Gateways</h2>
+          <span class="card-badge">Anti-DPI Resilient</span>
+        </div>
+
+        <div class="nodes-grid" id="nodesFleetGrid">
+          <!-- Dynamically populated with Rotate IP buttons -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 5: SUBSCRIPTION DATA PACKAGES MANAGER -->
+    <!-- ===================================================================== -->
+    <section class="tab-content" id="plans-tab">
+      <div class="glass-card" style="overflow:hidden;">
+        <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <h2 class="card-title">Subscription Data Packages</h2>
+            <p style="font-size:0.8rem;color:var(--text-muted);margin-top:0.15rem;">Create, edit, or remove packages shown during client onboarding.</p>
+          </div>
+          <button class="primary-btn" id="createPlanBtn" style="padding:0.5rem 1.1rem;font-size:0.85rem;" onclick="openPlanModal()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            New Package
+          </button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="clients-table" id="plansTable">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Package Name</th>
+                <th>Price</th>
+                <th>Data Cap</th>
+                <th>Max Devices</th>
+                <th>Speed Limit</th>
+                <th>Subscribers</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="plansTableBody">
+              <tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">Loading packages...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CREATE / EDIT SUBSCRIPTION PLAN -->
+  <!-- ===================================================================== -->
+  <div class="modal-overlay" id="planModal" style="display:none;">
+    <div class="glass-card modal-card" style="max-width:560px;">
+      <div class="card-header">
+        <h2 class="card-title" id="planModalTitle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          New Data Package
+        </h2>
+        <button type="button" class="close-modal-btn" id="closePlanModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="planForm" novalidate>
+          <input type="hidden" id="planFormId">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="planCode">Package Code <span style="color:var(--text-muted);font-size:0.73rem;">(unique, uppercase)</span></label>
+              <input type="text" id="planCode" placeholder="e.g. TIER_500GB" maxlength="40" required style="text-transform:uppercase;font-family:var(--font-mono);">
+              <span class="field-error" id="err-planCode"></span>
+            </div>
+            <div class="form-group">
+              <label for="planName">Display Name</label>
+              <input type="text" id="planName" placeholder="e.g. Stable Tunnel 500GB" maxlength="80" required>
+              <span class="field-error" id="err-planName"></span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="planDescription">Description <span style="color:var(--text-muted);font-size:0.73rem;">(optional)</span></label>
+            <input type="text" id="planDescription" placeholder="Short description for clients" maxlength="255">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="planPrice">Price (in cents) <span style="color:var(--text-muted);font-size:0.73rem;">LKR 300 = 30000 cents</span></label>
+              <input type="number" id="planPrice" min="0" step="1" placeholder="e.g. 30000" required>
+              <span class="field-error" id="err-planPrice"></span>
+            </div>
+            <div class="form-group">
+              <label for="planCurrency">Currency</label>
+              <select id="planCurrency">
+                <option value="LKR" selected>LKR (Sri Lankan Rupee)</option>
+                <option value="USD">USD (US Dollar)</option>
+                <option value="EUR">EUR (Euro)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="planDataCap">Data Cap (GB) <span style="color:var(--text-muted);font-size:0.73rem;">0 = Unlimited</span></label>
+              <input type="number" id="planDataCap" min="0" step="1" placeholder="e.g. 100" required>
+              <span class="field-error" id="err-planDataCap"></span>
+            </div>
+            <div class="form-group">
+              <label for="planMaxDevices">Max Devices per Client</label>
+              <input type="number" id="planMaxDevices" min="1" max="50" step="1" value="3">
+              <span class="field-error" id="err-planMaxDevices"></span>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="planSpeedLimit">Speed Limit (Mbps) <span style="color:var(--text-muted);font-size:0.73rem;">Leave blank for unlimited</span></label>
+              <input type="number" id="planSpeedLimit" min="1" max="10000" step="1" placeholder="e.g. 100 (blank = unlimited)">
+            </div>
+            <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:0.1rem;">
+              <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer;font-weight:500;">
+                <input type="checkbox" id="planIsActive" checked style="width:16px;height:16px;accent-color:var(--accent-primary);">
+                Active (visible to clients)
+              </label>
+            </div>
+          </div>
+          <span class="field-error" id="err-planGlobal" style="margin-bottom:0.5rem;display:block;"></span>
+          <div class="modal-actions">
+            <button type="button" class="secondary-btn" id="cancelPlanBtn">Cancel</button>
+            <button type="submit" class="primary-btn" id="savePlanBtn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Save Package
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: DELETE PLAN CONFIRM -->
+  <!-- ===================================================================== -->
+  <div class="modal-overlay" id="deletePlanModal" style="display:none;">
+    <div class="glass-card modal-card" style="max-width:440px;">
+      <div class="card-header">
+        <h2 class="card-title" style="color:var(--accent-red);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          Delete Package
+        </h2>
+        <button type="button" class="close-modal-btn" id="closeDeletePlanModalBtn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="deletePlanMsg" style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:1.25rem;"></p>
+        <div class="modal-actions">
+          <button type="button" class="secondary-btn" id="cancelDeletePlanBtn">Cancel</button>
+          <button type="button" class="primary-btn" id="confirmDeletePlanBtn" style="background:var(--accent-red);border-color:var(--accent-red);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            Confirm Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: ANTI-ISP BLOCK IP ROTATION DIALOG -->
+  <!-- ===================================================================== -->
+  <div class="modal-overlay" id="rotateIpModal" style="display:none;">
+    <div class="glass-card modal-card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Rotate Server Public IP
+        </h2>
+        <button type="button" class="close-modal-btn" id="closeRotateModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="node-info-summary">
+          <div class="info-row">
+            <span>Target Cloud Node:</span>
+            <strong id="modalNodeName">GCP us-central1</strong>
+          </div>
+          <div class="info-row">
+            <span>Current IP:</span>
+            <strong class="ip-blocked" id="modalOldIp">34.72.223.43</strong>
+          </div>
+          <div class="info-row">
+            <span>Cloud Provider:</span>
+            <span class="node-provider-badge provider-GCP" id="modalProviderBadge">GCP</span>
+          </div>
+        </div>
+
+        <p class="modal-desc">
+          Rotating will release the blocked IP address, allocate a clean Cloud IPv4 address from the regional pool, rebind NAT tables, and update client endpoint configs immediately.
+        </p>
+
+        <form id="rotateIpForm">
+          <input type="hidden" id="rotateNodeId">
+          <div class="form-group">
+            <label for="customTargetIp">Optional Custom IP (Leave blank for automatic cloud allocation):</label>
+            <input type="text" id="customTargetIp" placeholder="e.g. 35.200.45.102 (or leave empty)">
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="secondary-btn" id="cancelRotateBtn">Cancel</button>
+            <button type="submit" class="primary-btn" id="confirmRotateBtn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+              Acquire Clean Server IP
+            </button>
+          </div>
+        </form>
+
+        <!-- Progress Spinner & Status Box -->
+        <div class="rotation-status-box" id="rotationStatusBox" style="display:none;">
+          <div class="spinner"></div>
+          <div class="status-msg-box">
+            <strong id="rotationStepTitle">Allocating clean Cloud Elastic IP...</strong>
+            <p id="rotationStepSub">Re-routing traffic across gateways</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CLIENT CONNECTION PROFILE (View Full Config & QR Code) -->
+  <!-- ===================================================================== -->
+  <div class="modal-overlay" id="profileModal" style="display:none;">
+    <div class="glass-card modal-card" style="max-width:660px; max-height:90vh; overflow-y:auto;">
+      <div class="card-header" style="position:sticky;top:0;background:var(--bg-surface);z-index:2;border-bottom:1.5px solid var(--border-light);padding-bottom:0.85rem;">
+        <h2 class="card-title" id="profileModalTitle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Client Connection Profile
+        </h2>
+        <button type="button" class="close-modal-btn" id="closeProfileModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-body" id="profileModalBody">
+        <!-- Loading state -->
+        <div id="profileLoading" style="display:flex;flex-direction:column;align-items:center;gap:1rem;padding:2rem 0;">
+          <div class="spinner"></div>
+          <p style="color:var(--text-muted);font-size:0.875rem;">Reconstructing connection profile...</p>
+        </div>
+
+        <!-- Loaded content -->
+        <div id="profileContent" style="display:none;">
+          <!-- Client + Peer Info Row -->
+          <div class="node-info-summary" id="profileClientInfo" style="margin-bottom:1.25rem;"></div>
+
+          <!-- QR Code + Quick Actions -->
+          <div style="display:flex;gap:1.5rem;align-items:flex-start;flex-wrap:wrap;margin-bottom:1.25rem;">
+            <div style="text-align:center;flex-shrink:0;">
+              <img id="profileQrImg" alt="VPN QR Code" style="width:170px;height:170px;border-radius:10px;border:1.5px solid var(--border-light);padding:6px;background:#fff;">
+              <p style="font-size:0.7rem;color:var(--text-muted);margin-top:0.4rem;">Scan to import config</p>
+            </div>
+            <div style="flex:1;min-width:200px;">
+              <p style="font-size:0.8rem;color:var(--text-secondary);margin-bottom:0.6rem;font-weight:600;">Quick App Downloads:</p>
+              <div id="profileDownloadBtns" style="display:flex;flex-direction:column;gap:0.4rem;"></div>
+            </div>
+          </div>
+
+          <!-- Config Tabs -->
+          <div style="margin-bottom:0.75rem;">
+            <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-bottom:0.75rem;" id="profileConfigTabs"></div>
+            <div class="raw-config-section">
+              <div class="raw-header">
+                <span class="section-label" id="profileConfigLabel">VLESS URI:</span>
+                <button type="button" class="copy-btn" id="profileCopyBtn">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copy
+                </button>
+              </div>
+              <textarea id="profileConfigText" class="config-box" style="width:100%;min-height:90px;resize:vertical;font-size:0.72rem;" readonly></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Error state -->
+        <div id="profileError" style="display:none;text-align:center;padding:2rem 0;">
+          <p style="color:var(--accent-red);font-weight:600;" id="profileErrorMsg"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: MANAGE CLIENT (Add Tunnel + Edit Subscription) -->
+  <!-- ===================================================================== -->
+  <div class="modal-overlay" id="manageClientModal" style="display:none;">
+    <div class="glass-card modal-card" style="max-width:580px;">
+      <div class="card-header">
+        <h2 class="card-title" id="manageModalTitle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:6px"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Manage Client
+        </h2>
+        <button type="button" class="close-modal-btn" id="closeManageModalBtn">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Client Info Header -->
+        <div class="node-info-summary" id="manageClientInfo" style="margin-bottom:1rem;"></div>
+
+        <!-- Sub-tab Switcher -->
+        <div class="manage-tabs" style="display:flex;gap:0.5rem;margin-bottom:1.25rem;">
+          <button type="button" class="manage-tab-btn active" id="tabAddTunnel" onclick="switchManageTab('add')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Tunnel
+          </button>
+          <button type="button" class="manage-tab-btn" id="tabEditSub" onclick="switchManageTab('edit')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            Edit Subscription
+          </button>
+        </div>
+
+        <!-- Add Tunnel Form -->
+        <div id="panelAddTunnel">
+          <form id="addTunnelForm" novalidate>
+            <input type="hidden" id="addTunnelUserId">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="addDeviceName">Device Name</label>
+                <input type="text" id="addDeviceName" placeholder="e.g. Android-Phone-2" required maxlength="50">
+                <span class="field-error" id="err-addDeviceName"></span>
+              </div>
+              <div class="form-group">
+                <label for="addProtocol">Tunnel Protocol</label>
+                <select id="addProtocol">
+                  <option value="V2RAY_VLESS" selected>V2Ray / VLESS + TLS (443)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row" id="addBugHostRow">
+              <div class="form-group">
+                <label for="addBugHost">ISP Package (SNI Bug Host)</label>
+                <select id="addBugHost">
+                  <option value="v.whatsapp.net" selected>WhatsApp Unlimited (v.whatsapp.net)</option>
+                  <option value="web.facebook.com">Facebook Unlimited (web.facebook.com)</option>
+                  <option value="m.youtube.com">YouTube Unlimited (m.youtube.com)</option>
+                  <option value="images.zoom.us">Zoom / Work Package (images.zoom.us)</option>
+                  <option value="teams.microsoft.com">MS Teams Package</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="addNodeSelect">Cloud Gateway Server</label>
+                <select id="addNodeSelect"></select>
+              </div>
+            </div>
+            <span class="field-error" id="err-addTunnel" style="margin-bottom:0.75rem;display:block;"></span>
+            <div class="modal-actions">
+              <button type="button" class="secondary-btn" onclick="closeManageModal()">Cancel</button>
+              <button type="submit" class="primary-btn" id="addTunnelSubmitBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                Generate &amp; Deploy Tunnel
+              </button>
+            </div>
+          </form>
+          <!-- Add Tunnel Result -->
+          <div id="addTunnelResult" style="display:none;margin-top:1rem;">
+            <div class="raw-config-section">
+              <div class="raw-header">
+                <span class="section-label">New VLESS Connection URI:</span>
+                <button type="button" class="copy-btn" onclick="copyText(document.getElementById('addTunnelUri').textContent, this)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copy
+                </button>
+              </div>
+              <pre class="config-box" id="addTunnelUri" style="font-size:0.7rem;"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Edit Subscription Form -->
+        <div id="panelEditSub" style="display:none;">
+          <form id="editSubForm" novalidate>
+            <input type="hidden" id="editSubUserId">
+            <p style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:1rem;">Select a new data package. This takes effect immediately and resets quota locks.</p>
+            <div class="form-group">
+              <label>New Subscription Package</label>
+              <div class="plan-selector-grid" style="grid-template-columns:repeat(2,1fr);">
+                <label class="plan-card">
+                  <input type="radio" name="editPlanCode" value="TIER_100GB">
+                  <div class="plan-card-body"><span class="plan-name">Stable Tunnel</span><span class="plan-cap">100 GB</span><span class="plan-price">Rs. 300</span></div>
+                </label>
+                <label class="plan-card">
+                  <input type="radio" name="editPlanCode" value="TIER_200GB">
+                  <div class="plan-card-body"><span class="plan-name">Stable Tunnel</span><span class="plan-cap">200 GB</span><span class="plan-price">Rs. 400</span></div>
+                </label>
+                <label class="plan-card">
+                  <input type="radio" name="editPlanCode" value="TIER_300GB">
+                  <div class="plan-card-body"><span class="plan-name">Stable Tunnel</span><span class="plan-cap">300 GB</span><span class="plan-price">Rs. 500</span></div>
+                </label>
+                <label class="plan-card selected">
+                  <input type="radio" name="editPlanCode" value="TIER_UNLIMITED" checked>
+                  <div class="plan-card-body"><span class="popular-ribbon">POPULAR</span><span class="plan-name">Stable Tunnel</span><span class="plan-cap">Unlimited GB</span><span class="plan-price">Rs. 600</span></div>
+                </label>
+              </div>
+              <span class="field-error" id="err-editSub"></span>
+            </div>
+            <div class="modal-actions" style="margin-top:1rem;">
+              <button type="button" class="secondary-btn" onclick="closeManageModal()">Cancel</button>
+              <button type="submit" class="primary-btn" id="editSubSubmitBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v14a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                Save Subscription Change
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <div class="footer-container">
+      <span>Enterprise WireGuard &amp; V2Ray Edge Platform</span>
+      <span>PostgreSQL • Redis • HashiCorp Vault • Terraform</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

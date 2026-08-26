@@ -1,0 +1,23 @@
+[Unit]
+Description=Commercial WireGuard Edge Node Telemetry & Management Daemon
+After=network.target wg-quick@wg0.service
+Requires=wg-quick@wg0.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/vpn-edge-daemon
+Environment="WG_INTERFACE=wg0"
+Environment="NODE_ID=edge-node-prod"
+Environment="CONTROL_PLANE_URL=https://api.vpn.telecom.internal/api/nodes/telemetry"
+Environment="NODE_API_SECRET=super-secure-node-secret"
+Environment="DAEMON_PORT=8443"
+Environment="POLL_INTERVAL_SECONDS=5"
+
+ExecStart=/usr/bin/python3 /opt/vpn-edge-daemon/daemon.py
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: telecom_vpn_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres_admin
+      POSTGRES_PASSWORD: secure_admin_password
+      POSTGRES_DB: vpndb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/seeds/001_seed_tiers.sql:/docker-entrypoint-initdb.d/02-seeds.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres_admin -d vpndb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Redis In-Memory Counter & Cache
+  redis:
+    image: redis:7-alpine
+    container_name: telecom_vpn_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 3. HashiCorp Vault Secrets Manager
+  vault:
+    image: hashicorp/vault:1.15
+    container_name: telecom_vpn_vault
+    restart: unless-stopped
+    ports:
+      - "8200:8200"
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: "root"
+      VAULT_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
+    cap_add:
+      - IPC_LOCK
+
+  # 4. VPN Backend Control Plane API & Quota Enforcer
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: telecom_vpn_backend
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+      - "80:4000"
+    volumes:
+      - ./web-portal:/app/web-portal
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: vpndb
+      POSTGRES_USER: postgres_admin
+      POSTGRES_PASSWORD: secure_admin_password
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      VAULT_ADDR: "http://vault:8200"
+      VAULT_TOKEN: "root"
+      VAULT_ENABLED: "true"
+      JWT_SECRET: "e7b0c9584a7e937d8e20f5c1d683a4bf92c4819d45e6f1a8c7b6d5e4f3a2b1c0"
+      NODE_API_SECRET: "super-secure-node-secret"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      vault:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  redis_data:
