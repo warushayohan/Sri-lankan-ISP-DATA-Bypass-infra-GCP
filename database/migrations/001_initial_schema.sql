@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS vpn_peers (
     bug_host VARCHAR(255), -- e.g. 'v.whatsapp.net'
     ws_path VARCHAR(100) DEFAULT '/vpn-ws',
     tls_sni VARCHAR(255),
+    server_address VARCHAR(255), -- Cloudflare domain or custom host override
 
     status peer_status NOT NULL DEFAULT 'ACTIVE',
     last_handshake_at TIMESTAMPTZ,

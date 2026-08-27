@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initPlanManagement();
   loadInitialData();
   startMetricsPolling();
+  initTelemetryWebSocket();
 });
 
 // -----------------------------------------------------------------------------
@@ -207,6 +208,8 @@ function initFormListeners() {
     const bugHost = bugHostVal === 'custom' ? (customHost || 'v.whatsapp.net') : bugHostVal;
     const nodeId = document.getElementById('nodeSelect').value || edgeNodesCache[0]?.id;
     const deviceName = document.getElementById('deviceNameInput').value;
+    const cfDomainEl = document.getElementById('cfDomainInput');
+    const serverAddress = (cfDomainEl && cfDomainEl.value.trim()) ? cfDomainEl.value.trim() : null;
 
     const payload = {
       email,
@@ -217,6 +220,7 @@ function initFormListeners() {
       protocol,
       bugHost,
       sni: bugHost,
+      serverAddress, // Cloudflare domain override
     };
 
     try {
@@ -423,75 +427,155 @@ function updateBandwidthMeter(data) {
 // -----------------------------------------------------------------------------
 // 6b. Load Live Bandwidth Usage for All Clients
 // -----------------------------------------------------------------------------
-async function loadBandwidthUsage() {
-  // Refresh the usage table
-  const tableBody = document.getElementById('bandwidthTableBody');
-  if (tableBody) tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--text-muted);">Loading...</td></tr>';
+// =============================================================================
+// Real-Time Telemetry WebSocket Client (Zero-Latency Streaming)
+// =============================================================================
+let telemetrySocket = null;
+let wsReconnectTimer = null;
+
+function initTelemetryWebSocket() {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const defaultHost = window.location.port === '4000' 
+    ? `${protocol}//${window.location.host}` 
+    : `${protocol}//${window.location.hostname}:4000`;
+  const wsBase = API_BASE ? API_BASE.replace(/^http/, 'ws') : defaultHost;
+  const wsUrl = `${wsBase}/ws/telemetry`;
 
   try {
-    const res = await fetch(`${API_BASE}/api/admin/clients`);
-    const clients = await res.json();
+    if (telemetrySocket && telemetrySocket.readyState === WebSocket.OPEN) {
+      return;
+    }
 
-    // Aggregate totals across all users
-    let totalUsedBytes = 0;
-    let totalCapBytes = 0;
-    let activeUsers = 0;
-    let quotaExceeded = 0;
+    telemetrySocket = new WebSocket(wsUrl);
 
-    if (tableBody) tableBody.innerHTML = '';
+    telemetrySocket.onopen = () => {
+      console.log('[WebSocket] Telemetry stream connected successfully to', wsUrl);
+      updateWsBadge(true);
+    };
 
-    clients.forEach(client => {
-      const usedBytes = Number(client.total_bytes_used || 0);
-      const capBytes = Number(client.data_cap_bytes || 0);
-      const isUnlimited = capBytes <= 0 || capBytes > 5000 * (1024 ** 3);
-      const usedGb = (usedBytes / (1024 ** 3)).toFixed(2);
-      const capGb = isUnlimited ? '∞' : (capBytes / (1024 ** 3)).toFixed(0);
-      const pct = isUnlimited ? '∞' : Math.min(100, ((usedBytes / capBytes) * 100)).toFixed(1);
-      const isExceeded = client.is_cap_exceeded;
-
-      totalUsedBytes += usedBytes;
-      if (capBytes > 0) totalCapBytes += capBytes;
-      if (client.user_status === 'ACTIVE') activeUsers++;
-      if (isExceeded) quotaExceeded++;
-
-      if (tableBody) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td style="font-size:0.8rem;">${escapeHtml(client.full_name || '')}<br><span style="color:var(--text-muted);font-size:0.72rem;">${escapeHtml(client.email || '')}</span></td>
-          <td><span class="badge blue" style="font-size:0.7rem;">${escapeHtml(client.plan_name || 'N/A')}</span></td>
-          <td style="font-family:var(--font-mono);font-size:0.82rem;">${usedGb} GB</td>
-          <td style="font-family:var(--font-mono);font-size:0.82rem;">${capGb} GB</td>
-          <td>
-            <div style="background:var(--bg-glass);border-radius:4px;height:6px;width:100%;min-width:80px;overflow:hidden;">
-              <div style="height:100%;width:${isUnlimited ? '100' : Math.min(100, (usedBytes/Math.max(capBytes,1)*100)).toFixed(0)}%;background:${isExceeded ? 'var(--accent-red)' : usedBytes/Math.max(capBytes,1) > 0.8 ? 'var(--accent-amber)' : 'var(--accent-green)'};border-radius:4px;transition:width 0.5s;"></div>
-            </div>
-            <span style="font-size:0.7rem;color:var(--text-muted);">${pct}%</span>
-          </td>
-          <td><span class="status-badge ${isExceeded ? 'locked-badge' : 'active-badge'}" style="font-size:0.65rem;">${isExceeded ? 'QUOTA EXCEEDED' : 'OK'}</span></td>
-        `;
-        tableBody.appendChild(tr);
-      }
-    });
-
-    // Update summary stats
-    const totalUsedGb = (totalUsedBytes / (1024 ** 3)).toFixed(2);
-    const el = id => document.getElementById(id);
-    if (el('bwTotalUsed')) el('bwTotalUsed').textContent = `${totalUsedGb} GB`;
-    if (el('bwActiveUsers')) el('bwActiveUsers').textContent = activeUsers;
-    if (el('bwQuotaExceeded')) el('bwQuotaExceeded').textContent = quotaExceeded;
-
-    // Update the circular gauge with system-wide totals
-    const gaugeData = {
-      client: {
-        totalBytesUsed: totalUsedBytes,
-        dataCapBytes: totalCapBytes || 0,
+    telemetrySocket.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (payload.event === 'bandwidth_update' || payload.event === 'init') {
+          if (payload.data) {
+            renderBandwidthSnapshot(payload.data);
+          }
+        }
+      } catch (e) {
+        console.warn('[WebSocket] Error parsing message:', e);
       }
     };
-    updateBandwidthMeter(gaugeData);
 
+    telemetrySocket.onclose = () => {
+      updateWsBadge(false);
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = setTimeout(initTelemetryWebSocket, 3000);
+    };
+
+    telemetrySocket.onerror = () => {
+      updateWsBadge(false);
+    };
+  } catch (err) {
+    updateWsBadge(false);
+  }
+}
+
+function updateWsBadge(isConnected) {
+  const badge = document.getElementById('wsStreamBadge');
+  const text = document.getElementById('wsStatusText');
+  if (!badge || !text) return;
+
+  if (isConnected) {
+    badge.className = 'badge green';
+    badge.style.display = 'inline-flex';
+    text.textContent = 'Live WebSocket Stream: Connected';
+  } else {
+    badge.className = 'badge amber';
+    badge.style.display = 'inline-flex';
+    text.textContent = 'Live Stream: Reconnecting...';
+  }
+}
+
+function renderBandwidthSnapshot(data) {
+  const clients = data.clients || [];
+  const tableBody = document.getElementById('bandwidthTableBody');
+
+  let totalUsedBytes = 0;
+  let totalCapBytes = 0;
+  let activeUsers = 0;
+  let quotaExceeded = 0;
+
+  if (tableBody) tableBody.innerHTML = '';
+
+  const formatUsage = (b) => {
+    if (!b || b === 0) return '0.00 MB';
+    if (b >= 1024 ** 3) return (b / (1024 ** 3)).toFixed(2) + ' GB';
+    if (b >= 1024 ** 2) return (b / (1024 ** 2)).toFixed(2) + ' MB';
+    return (b / 1024).toFixed(1) + ' KB';
+  };
+
+  clients.forEach(client => {
+    const usedBytes = Number(client.total_bytes_used || 0);
+    const capBytes = Number(client.data_cap_bytes || 0);
+    const isUnlimited = capBytes <= 0 || capBytes > 5000 * (1024 ** 3);
+
+    const usedText = formatUsage(usedBytes);
+    const capText = isUnlimited ? '∞ (Unlimited)' : (capBytes / (1024 ** 3)).toFixed(0) + ' GB';
+    const pct = isUnlimited ? 'Unlimited' : Math.min(100, ((usedBytes / capBytes) * 100)).toFixed(1) + '%';
+    const isExceeded = client.is_cap_exceeded;
+
+    totalUsedBytes += usedBytes;
+    if (capBytes > 0) totalCapBytes += capBytes;
+    if (client.user_status === 'ACTIVE' || client.status === 'ACTIVE') activeUsers++;
+    if (isExceeded) quotaExceeded++;
+
+    if (tableBody) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-size:0.8rem;">${escapeHtml(client.full_name || '')}<br><span style="color:var(--text-muted);font-size:0.72rem;">${escapeHtml(client.email || '')}</span></td>
+        <td><span class="badge blue" style="font-size:0.7rem;">${escapeHtml(client.plan_name || 'N/A')}</span></td>
+        <td style="font-family:var(--font-mono);font-size:0.82rem;font-weight:600;color:var(--accent-cyan);">${usedText}</td>
+        <td style="font-family:var(--font-mono);font-size:0.82rem;">${capText}</td>
+        <td>
+          <div style="background:var(--bg-glass);border-radius:4px;height:6px;width:100%;min-width:80px;overflow:hidden;">
+            <div style="height:100%;width:${isUnlimited ? '100' : Math.min(100, (usedBytes/Math.max(capBytes,1)*100)).toFixed(0)}%;background:${isExceeded ? 'var(--accent-red)' : isUnlimited ? 'var(--accent-cyan)' : usedBytes/Math.max(capBytes,1) > 0.8 ? 'var(--accent-amber)' : 'var(--accent-green)'};border-radius:4px;transition:width 0.5s;"></div>
+          </div>
+          <span style="font-size:0.7rem;color:var(--text-muted);">${pct}</span>
+        </td>
+        <td><span class="status-badge ${isExceeded ? 'locked-badge' : 'active-badge'}" style="font-size:0.65rem;">${isExceeded ? 'QUOTA EXCEEDED' : 'OK'}</span></td>
+      `;
+      tableBody.appendChild(tr);
+    }
+  });
+
+  // Update summary stats
+  const totalUsedGb = (totalUsedBytes / (1024 ** 3)).toFixed(2);
+  const el = id => document.getElementById(id);
+  if (el('bwTotalUsed')) el('bwTotalUsed').textContent = `${totalUsedGb} GB`;
+  if (el('bwActiveUsers')) el('bwActiveUsers').textContent = activeUsers;
+  if (el('bwQuotaExceeded')) el('bwQuotaExceeded').textContent = quotaExceeded;
+
+  // Update the circular gauge with system-wide totals
+  const gaugeData = {
+    client: {
+      totalBytesUsed: totalUsedBytes,
+      dataCapBytes: totalCapBytes || 0,
+    }
+  };
+  updateBandwidthMeter(gaugeData);
+}
+
+async function loadBandwidthUsage() {
+  const tableBody = document.getElementById('bandwidthTableBody');
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients`);
+    const data = await res.json();
+    renderBandwidthSnapshot(data);
   } catch (err) {
     console.warn('Failed to load bandwidth usage:', err);
-    if (tableBody) tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--accent-red);">Failed to load usage data. Check API connection.</td></tr>';
+    if (tableBody && !tableBody.children.length) {
+      tableBody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:1.5rem;color:var(--accent-red);">Failed to load usage data. Check API connection.</td></tr>';
+    }
   }
 }
 
@@ -546,22 +630,27 @@ function escapeHtml(value) {
     .replace(/'/g, '&#039;');
 }
 
-function formatMoney(cents, currency = 'LKR') {
-  const amount = Number(cents || 0);
+function formatMoney(centsOrRupees, currency = 'LKR') {
+  let amount = Number(centsOrRupees || 0);
+  // If stored in cents (e.g. 30000 or 60000), convert to main currency units (300 or 600)
+  if (amount >= 10000) {
+    amount = amount / 100;
+  }
   const safeCurrency = currency || 'LKR';
   return new Intl.NumberFormat('en-LK', {
     style: 'currency',
     currency: safeCurrency,
     maximumFractionDigits: 0,
-  }).format(amount / 100);
+  }).format(amount);
 }
 
 function formatDataCap(bytes) {
-  if (bytes === 0 || bytes === null || bytes === undefined) return 'Unlimited';
-  const gb = Number(bytes) / (1024 ** 3);
+  const b = Number(bytes || 0);
+  if (b <= 0 || b > 5000 * (1024 ** 3)) return 'Unlimited (∞)';
+  const gb = b / (1024 ** 3);
   if (gb >= 1000) return `${(gb / 1000).toFixed(1)} TB`;
   if (gb >= 1) return `${gb.toFixed(0)} GB`;
-  return `${(bytes / (1024 ** 2)).toFixed(0)} MB`;
+  return `${(b / (1024 ** 2)).toFixed(0)} MB`;
 }
 
 async function loadPlans() {
@@ -598,18 +687,21 @@ function renderPlansTable(plans) {
 
     return `
       <tr>
-        <td><span class="badge blue" style="font-family:var(--font-mono);">${escapeHtml(plan.code)}</span></td>
-        <td><strong>${escapeHtml(plan.name)}</strong>${plan.description ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.2rem;">${escapeHtml(plan.description)}</div>` : ''}</td>
-        <td>${escapeHtml(price)}</td>
-        <td>${escapeHtml(dataCap)}</td>
-        <td>${escapeHtml(String(plan.max_devices ?? 0))}</td>
-        <td>${escapeHtml(speedLimit)}</td>
-        <td>${escapeHtml(String(plan.active_subscribers ?? 0))}</td>
-        <td><span class="${statusClass}">${escapeHtml(statusLabel)}</span></td>
+        <td><span class="badge blue" style="font-family:var(--font-mono);font-size:0.75rem;">${escapeHtml(plan.code)}</span></td>
         <td>
-          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-            <button type="button" class="manage-btn" data-action="edit-plan" data-plan-id="${escapeHtml(plan.id)}">Edit</button>
-            <button type="button" class="manage-btn" data-action="delete-plan" data-plan-id="${escapeHtml(plan.id)}" style="background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.5);color:var(--accent-red);">Delete</button>
+          <strong style="color:var(--text-primary);font-size:0.85rem;">${escapeHtml(plan.name)}</strong>
+          ${plan.description ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.2rem;">${escapeHtml(plan.description)}</div>` : ''}
+        </td>
+        <td style="font-family:var(--font-mono);font-weight:700;color:var(--accent-green);font-size:0.85rem;">${escapeHtml(price)}</td>
+        <td><span class="badge cyan" style="font-size:0.75rem;">${escapeHtml(dataCap)}</span></td>
+        <td style="font-family:var(--font-mono);font-size:0.82rem;">${escapeHtml(String(plan.max_devices ?? 1))} Devices</td>
+        <td style="font-family:var(--font-mono);font-size:0.82rem;">${escapeHtml(speedLimit)}</td>
+        <td><span class="badge amber" style="font-size:0.75rem;">${escapeHtml(String(plan.active_subscribers ?? 0))} Clients</span></td>
+        <td><span class="${statusClass}" style="font-size:0.7rem;">${escapeHtml(statusLabel)}</span></td>
+        <td>
+          <div style="display:flex;gap:0.4rem;flex-wrap:nowrap;">
+            <button type="button" class="manage-btn" data-action="edit-plan" data-plan-id="${escapeHtml(plan.id)}" style="padding:0.3rem 0.6rem;font-size:0.75rem;">Edit</button>
+            <button type="button" class="manage-btn" data-action="delete-plan" data-plan-id="${escapeHtml(plan.id)}" style="padding:0.3rem 0.6rem;font-size:0.75rem;background:rgba(239,68,68,0.08);border-color:rgba(239,68,68,0.5);color:var(--accent-red);">Delete</button>
           </div>
         </td>
       </tr>
@@ -644,9 +736,11 @@ function openPlanModal(plan = null) {
   document.getElementById('planCode').value = plan?.code || '';
   document.getElementById('planName').value = plan?.name || '';
   document.getElementById('planDescription').value = plan?.description || '';
-  document.getElementById('planPrice').value = plan ? String(plan.price_cents ?? 0) : '';
+  const rawPrice = plan ? Number(plan.price_cents ?? 0) : '';
+  const displayPrice = rawPrice >= 10000 ? (rawPrice / 100) : rawPrice;
+  document.getElementById('planPrice').value = displayPrice !== '' ? String(displayPrice) : '';
   document.getElementById('planCurrency').value = plan?.currency || 'LKR';
-  document.getElementById('planDataCap').value = plan ? String(plan.data_cap_bytes === 0 ? 0 : Math.round(Number(plan.data_cap_bytes || 0) / (1024 ** 3))) : '';
+  document.getElementById('planDataCap').value = plan ? String(Math.round(Number(plan.data_cap_bytes || 0) / (1024 ** 3))) : '';
   document.getElementById('planMaxDevices').value = plan ? String(plan.max_devices ?? 3) : '3';
   document.getElementById('planSpeedLimit').value = plan?.max_speed_mbps ?? '';
   document.getElementById('planIsActive').checked = plan ? Boolean(plan.is_active) : true;
@@ -900,41 +994,80 @@ function renderClientsTable(clients) {
 
   clients.forEach(c => {
     const tr = document.createElement('tr');
-    const usedGb = (Number(c.total_bytes_used) / (1024 ** 3)).toFixed(2);
+    const usedBytes = Number(c.total_bytes_used || 0);
+    const formatUsage = (b) => {
+      if (!b || b === 0) return '0.00 MB';
+      if (b >= 1024 ** 3) return (b / (1024 ** 3)).toFixed(2) + ' GB';
+      if (b >= 1024 ** 2) return (b / (1024 ** 2)).toFixed(2) + ' MB';
+      return (b / 1024).toFixed(1) + ' KB';
+    };
+    const usedText = formatUsage(usedBytes);
     const dev = c.devices?.[0] || {};
-    const isLocked = c.is_cap_exceeded || c.user_status === 'QUOTA_EXCEEDED';
+    const isCapExceeded = c.is_cap_exceeded || c.user_status === 'QUOTA_EXCEEDED';
+    const isBlocked = c.user_status === 'BLOCKED';
+    const isExpired = c.user_status === 'EXPIRED' || c.subscription_status === 'EXPIRED';
+    const devCount = (c.devices || []).length;
+    const maxDevs = c.max_devices || 1;
+    const speedLimit = c.max_speed_mbps ? `${c.max_speed_mbps} Mbps` : 'Unlimited';
+
+    let expiryText = '';
+    if (c.billing_cycle_end) {
+      const msLeft = new Date(c.billing_cycle_end).getTime() - Date.now();
+      const daysLeft = Math.ceil(msLeft / (1000 * 60 * 60 * 24));
+      if (daysLeft > 0) {
+        expiryText = `${daysLeft}d left`;
+      } else {
+        expiryText = `Expired`;
+      }
+    }
+
+    let statusBadgeHtml = '';
+    if (isBlocked) {
+      statusBadgeHtml = `<span class="status-badge" style="background:rgba(239,68,68,0.15);color:var(--accent-red);border:1px solid rgba(239,68,68,0.4);font-size:0.68rem;padding:0.25rem 0.5rem;border-radius:4px;font-weight:700;">BLOCKED</span>`;
+    } else if (isExpired) {
+      statusBadgeHtml = `<span class="status-badge" style="background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.4);font-size:0.68rem;padding:0.25rem 0.5rem;border-radius:4px;font-weight:700;">EXPIRED</span>`;
+    } else if (isCapExceeded) {
+      statusBadgeHtml = `<span class="status-badge locked-badge" style="font-size:0.68rem;">CAP EXCEEDED</span>`;
+    } else {
+      statusBadgeHtml = `<span class="status-badge active-badge" style="font-size:0.68rem;">ACTIVE</span>`;
+    }
 
     tr.innerHTML = `
       <td>
-        <strong>${c.full_name || 'Client'}</strong><br>
-        <span style="font-size:0.75rem; color:var(--text-muted);">${c.email}</span>
-      </td>
-      <td style="white-space:nowrap;"><span class="badge blue">${c.plan_name || 'Pro 100GB'}</span></td>
-      <td style="white-space:nowrap;">
-        <span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-cyan);">${dev.protocol || 'V2RAY'}</span><br>
-        <span style="font-size:0.7rem; color:var(--text-muted);">${dev.bug_host || 'v.whatsapp.net'}</span>
-      </td>
-      <td>${dev.node_name || 'GCP us-central1'}</td>
-      <td><strong>${usedGb} GB</strong></td>
-      <td>
-        <span class="status-badge ${isLocked ? 'locked-badge' : 'active-badge'}">
-          ${isLocked ? 'CAP EXCEEDED' : 'ACTIVE'}
-        </span>
+        <strong>${escapeHtml(c.full_name || 'Client')}</strong><br>
+        <span style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(c.email)}</span>
       </td>
       <td style="white-space:nowrap;">
-        <div style="display:flex; gap:0.4rem; align-items:center;">
+        <span class="badge blue">${escapeHtml(c.plan_name || 'Pro 100GB')}</span><br>
+        <span style="font-size:0.7rem; color:var(--text-muted);font-family:var(--font-mono);">${devCount}/${maxDevs} Dev • ${expiryText ? `<span style="color:var(--accent-amber);">${expiryText}</span>` : speedLimit}</span>
+      </td>
+      <td style="white-space:nowrap;">
+        <span style="font-family:var(--font-mono); font-size:0.8rem; color:var(--accent-cyan);">${escapeHtml(dev.protocol || 'V2RAY')}</span><br>
+        <span style="font-size:0.7rem; color:var(--text-muted);">${escapeHtml(dev.bug_host || 'v.whatsapp.net')}</span>
+      </td>
+      <td>${escapeHtml(dev.node_name || 'GCP us-central1')}</td>
+      <td><strong style="font-family:var(--font-mono);color:var(--accent-green);">${usedText}</strong></td>
+      <td>${statusBadgeHtml}</td>
+      <td style="white-space:nowrap;">
+        <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
           ${(c.devices || []).filter(d => d.status === 'ACTIVE').map(d => `
-            <button class="view-profile-btn" title="View Config: ${d.device_name || 'Device'}" onclick="openClientProfileModal('${d.peer_id}', '${(d.device_name || '').replace(/'/g, "\\'")}')" style="max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-2px; margin-right:3px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              ${d.device_name || 'View'}
+            <button class="view-profile-btn" title="View Config: ${escapeHtml(d.device_name || 'Device')}" onclick="openClientProfileModal('${d.peer_id}', '${escapeHtml((d.device_name || '').replace(/'/g, "\\'"))}')" style="max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0.3rem 0.5rem; font-size:0.72rem;">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-2px; margin-right:2px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              ${escapeHtml(d.device_name || 'View')}
             </button>`).join('')}
-          <button class="manage-btn" onclick="openManageClientModal('${c.user_id}', '${c.full_name?.replace(/'/g, "\\'")}', '${c.email}', '${c.plan_code || ''}')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:3px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          
+          <button class="manage-btn" title="${isBlocked ? 'Activate Client' : 'Block Client'}" onclick="toggleClientStatus('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${isBlocked ? 'BLOCKED' : 'ACTIVE'}')" style="padding:0.3rem 0.55rem; font-size:0.72rem; ${isBlocked ? 'background:rgba(16,185,129,0.12);color:var(--accent-green);border-color:rgba(16,185,129,0.5);' : 'background:rgba(239,68,68,0.1);color:var(--accent-red);border-color:rgba(239,68,68,0.4);'}">
+            ${isBlocked ? '✔ Enable' : '⛔ Block'}
+          </button>
+
+          <button class="manage-btn" onclick="openManageClientModal('${c.user_id || c.id}', '${escapeHtml(c.full_name?.replace(/'/g, "\\'"))}', '${escapeHtml(c.email)}', '${escapeHtml(c.plan_code || '')}')" style="padding:0.3rem 0.55rem; font-size:0.72rem;">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:2px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             Manage
           </button>
-          ${dev.peer_id && dev.status !== 'REVOKED' ? `<button class="delete-tunnel-btn" title="Delete Device" onclick="deleteTunnelById('${dev.peer_id}', '${(dev.device_name || 'Device').replace(/'/g, "\\'")}')" style="padding:0.45rem 0.55rem;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-          </button>` : ''}
+
+          <button class="delete-tunnel-btn" title="Delete Client Completely" onclick="deleteClientById('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${escapeHtml((c.email || '').replace(/'/g, "\\'"))}')" style="padding:0.3rem 0.5rem;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>
         </div>
       </td>
     `;
@@ -942,11 +1075,30 @@ function renderClientsTable(clients) {
   });
 }
 
+async function toggleClientStatus(userId, clientName, currentStatus) {
+  const isCurrentlyBlocked = currentStatus === 'BLOCKED';
+  const actionName = isCurrentlyBlocked ? 'Unblock / Activate' : 'Block / Suspend';
+  if (!confirm(`Are you sure you want to ${actionName} "${clientName}"?`)) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients/${userId}/toggle-status`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to update client status');
+    alert(data.message || `Client status updated successfully.`);
+    loadClientsRoster();
+    loadBandwidthUsage();
+  } catch (err) {
+    alert(`Error: ${err.message}`);
+  }
+}
+
 function filterClientsRoster(query) {
+  const q = (query || '').toLowerCase().trim();
   const filtered = allClientsCache.filter(c => 
-    (c.full_name && c.full_name.toLowerCase().includes(query)) ||
-    (c.email && c.email.toLowerCase().includes(query)) ||
-    (c.plan_name && c.plan_name.toLowerCase().includes(query))
+    (c.full_name && c.full_name.toLowerCase().includes(q)) ||
+    (c.email && c.email.toLowerCase().includes(q)) ||
+    (c.plan_name && c.plan_name.toLowerCase().includes(q)) ||
+    (c.devices && c.devices.some(d => (d.device_name && d.device_name.toLowerCase().includes(q)) || (d.protocol && d.protocol.toLowerCase().includes(q))))
   );
   renderClientsTable(filtered);
 }
@@ -996,29 +1148,35 @@ async function loadInfrastructureMetrics() {
 }
 
 function renderFinancials(m) {
-  const formatLkr = (usdAmount) => {
-    const lkrAmount = usdAmount * currentUsdToLkrRate;
+  const formatLkrFromUsd = (usdAmount) => {
+    const lkrAmount = (usdAmount || 0) * currentUsdToLkrRate;
     return new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 0 }).format(lkrAmount);
   };
 
-  document.getElementById('totalCloudCostVal').textContent = formatLkr(m.totalEstimatedMonthlyCostUsd);
-  document.getElementById('egressCostBreakdown').textContent = `Egress: ${formatLkr(m.monthlyEgressCostUsd)} | VMs: ${formatLkr(m.monthlyVmInfraCostUsd)}`;
+  const formatLkrDirect = (lkrAmount) => {
+    return new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', maximumFractionDigits: 0 }).format(lkrAmount || 0);
+  };
+
+  const totalCostLkr = (m.totalEstimatedMonthlyCostUsd || 0) * currentUsdToLkrRate;
+  const grossRevLkr = m.monthlyGrossRevenueLkr !== undefined ? m.monthlyGrossRevenueLkr : ((m.monthlyGrossRevenueUsd || 0) * currentUsdToLkrRate);
+  const netProfitLkr = Math.max(0, grossRevLkr - totalCostLkr);
+  const profitMarginPct = grossRevLkr > 0 ? ((netProfitLkr / grossRevLkr) * 100).toFixed(1) : 0;
+
+  document.getElementById('totalCloudCostVal').textContent = formatLkrFromUsd(m.totalEstimatedMonthlyCostUsd);
+  document.getElementById('egressCostBreakdown').textContent = `Egress: ${formatLkrFromUsd(m.monthlyEgressCostUsd)} | VMs: ${formatLkrFromUsd(m.monthlyVmInfraCostUsd)}`;
   
-  document.getElementById('grossRevenueVal').textContent = formatLkr(m.monthlyGrossRevenueUsd);
+  document.getElementById('grossRevenueVal').textContent = formatLkrDirect(grossRevLkr);
   document.getElementById('activeUsersCount').textContent = `${m.totalActiveUsers} Subscriptions (${m.totalRegisteredPeers} Devices)`;
 
-  document.getElementById('profitMarginVal').textContent = `${m.grossMarginPercentage}%`;
-  document.getElementById('netProfitVal').textContent = `Net: ${formatLkr(m.netGrossProfitUsd)}/mo`;
+  document.getElementById('profitMarginVal').textContent = `${profitMarginPct}%`;
+  document.getElementById('netProfitVal').textContent = `Net: ${formatLkrDirect(netProfitLkr)}/mo`;
 
   document.getElementById('totalEgressVal').textContent = `${m.totalBandwidthUsedGb.toLocaleString()} GB`;
 
-  // Calculate optimal network capacity based on VM spec (assume 200 users per node for zero speed drop)
-  const nodeCount = m.nodes ? m.nodes.length : 1;
-  const optimalUsersPerNode = 200;
-  const totalOptimalCapacity = nodeCount * optimalUsersPerNode;
+  // Calculate optimal network capacity based on VM spec
   const networkCapacityVal = document.getElementById('networkCapacityVal');
   if (networkCapacityVal) {
-    networkCapacityVal.textContent = `${totalOptimalCapacity} Users`;
+    networkCapacityVal.textContent = `${m.optimalCapacityUsers || 30} Users`;
   }
 }
 
@@ -1154,10 +1312,14 @@ document.getElementById('rotateIpForm')?.addEventListener('submit', async (e) =>
 function startMetricsPolling() {
   setInterval(() => {
     const activeTab = document.querySelector('.tab-content.active');
-    if (activeTab && activeTab.id === 'infra-tab') {
-      loadInfrastructureMetrics();
+    if (activeTab) {
+      if (activeTab.id === 'usage-tab') {
+        loadBandwidthUsage();
+      } else if (activeTab.id === 'infra-tab') {
+        loadInfrastructureMetrics();
+      }
     }
-  }, 10000);
+  }, 4000); // Live poll every 4 seconds
 }
 
 // -----------------------------------------------------------------------------
@@ -1236,6 +1398,11 @@ function openManageClientModal(userId, fullName, email, currentPlanCode) {
   // Wire form submits
   document.getElementById('addTunnelForm').onsubmit = submitAddTunnel;
   document.getElementById('editSubForm').onsubmit = submitEditSubscription;
+
+  const modalDelBtn = document.getElementById('modalDeleteClientBtn');
+  if (modalDelBtn) {
+    modalDelBtn.onclick = () => deleteClientById(userId, fullName, email);
+  }
 }
 
 function closeManageModal() {
@@ -1277,12 +1444,16 @@ async function submitAddTunnel(e) {
   btn.disabled = true;
   btn.innerHTML = '<span>Deploying Tunnel...</span>';
 
+  const addCfDomainEl = document.getElementById('addCfDomainInput');
+  const serverAddress = (addCfDomainEl && addCfDomainEl.value.trim()) ? addCfDomainEl.value.trim() : null;
+
   const payload = {
     userId: document.getElementById('addTunnelUserId').value,
     nodeId: document.getElementById('addNodeSelect').value || edgeNodesCache[0]?.id,
     deviceName,
     protocol: document.getElementById('addProtocol').value,
     bugHost: document.getElementById('addBugHost').value,
+    serverAddress,
   };
 
   try {
@@ -1365,6 +1536,24 @@ async function deleteTunnelById(peerId, deviceName) {
     if (!res.ok) { showToast(data.error || 'Failed to delete tunnel', 'error'); return; }
     showToast(`Tunnel "${deviceName}" deleted successfully`, 'success');
     loadClientsRoster();
+    loadBandwidthUsage();
+    loadInfrastructureMetrics();
+  } catch (err) {
+    showToast('Server error: ' + err.message, 'error');
+  }
+}
+
+async function deleteClientById(userId, fullName, email) {
+  if (!confirm(`Permanently delete client "${fullName}" <${email}>?\n\nThis will remove the user account, all VPN tunnels, and bandwidth telemetry completely.`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/clients/${userId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Failed to delete client', 'error'); return; }
+    showToast(data.message || `Client "${fullName}" deleted completely`, 'success');
+    closeManageModal();
+    loadClientsRoster();
+    loadBandwidthUsage();
+    loadInfrastructureMetrics();
   } catch (err) {
     showToast('Server error: ' + err.message, 'error');
   }

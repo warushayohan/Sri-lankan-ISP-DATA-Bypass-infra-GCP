@@ -28,13 +28,15 @@ export class V2RayService {
     port: number;
     wsPath: string;
     sni: string;
+    host?: string;
     profileName: string;
   }): string {
     const encodedPath = encodeURIComponent(params.wsPath);
     const encodedSni = encodeURIComponent(params.sni);
+    const hostVal = params.host !== undefined ? encodeURIComponent(params.host) : encodedSni;
     const encodedTag = encodeURIComponent(params.profileName);
 
-    return `vless://${params.uuid}@${params.serverAddress}:${params.port}?type=ws&security=tls&path=${encodedPath}&sni=${encodedSni}&allowInsecure=1&flow=#${encodedTag}`;
+    return `vless://${params.uuid}@${params.serverAddress}:${params.port}?type=ws&security=tls&alpn=http%2F1.1&encryption=none&fp=chrome&path=${encodedPath}&host=${hostVal}&sni=${encodedSni}&allowInsecure=1#${encodedTag}`;
   }
 
   /**
@@ -156,6 +158,9 @@ export class V2RayService {
       `    network: ws`,
       `    tls: true`,
       `    servername: ${params.sni}`,
+      `    client-fingerprint: chrome`,
+      `    alpn:`,
+      `      - http/1.1`,
       `    skip-cert-verify: true`,
       `    ws-opts:`,
       `      path: "${params.wsPath}"`,
@@ -315,6 +320,7 @@ export class V2RayService {
     bugHost: string;
     sni?: string;
     wsPath?: string;
+    serverAddress?: string;
     userEmail: string;
   }): Promise<V2RayClientConfig> {
     const { userId, nodeId, deviceName, bugHost, userEmail } = params;
@@ -324,26 +330,29 @@ export class V2RayService {
     const node = nodeRes.rows[0];
 
     const uuid = this.generateUuid();
-    const sni = params.sni || bugHost;
+    const isCustomDomain = params.serverAddress && params.serverAddress.trim() && !/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(params.serverAddress.trim());
+    const serverAddress = (params.serverAddress && params.serverAddress.trim()) ? params.serverAddress.trim() : node.public_ip;
+    const sni = params.sni || bugHost; // ISP Package SNI (e.g. zoom.us / v.whatsapp.net) for free data bypass
+    const host = isCustomDomain ? serverAddress : (params.sni || bugHost); // HTTP Host header for Cloudflare origin routing
     const wsPath = params.wsPath || '/vpn-ws';
     const serverPort = node.v2ray_port || 443;
     const profileTag = `${deviceName}-${bugHost.replace(/[^a-z0-9]/gi, '_')}`;
 
     await db.query<VPNPeer>(
-      `INSERT INTO vpn_peers (user_id, node_id, device_name, protocol, v2ray_uuid, bug_host, ws_path, tls_sni, status)
-       VALUES ($1, $2, $3, 'V2RAY_VLESS', $4, $5, $6, $7, 'ACTIVE')
+      `INSERT INTO vpn_peers (user_id, node_id, device_name, protocol, v2ray_uuid, bug_host, ws_path, tls_sni, server_address, status)
+       VALUES ($1, $2, $3, 'V2RAY_VLESS', $4, $5, $6, $7, $8, 'ACTIVE')
        ON CONFLICT (user_id, device_name)
-       DO UPDATE SET protocol = 'V2RAY_VLESS', v2ray_uuid = $4, bug_host = $5, ws_path = $6, tls_sni = $7, status = 'ACTIVE', updated_at = NOW()`,
-      [userId, nodeId, deviceName, uuid, bugHost, wsPath, sni]
+       DO UPDATE SET protocol = 'V2RAY_VLESS', v2ray_uuid = $4, bug_host = $5, ws_path = $6, tls_sni = $7, server_address = $8, status = 'ACTIVE', updated_at = NOW()`,
+      [userId, nodeId, deviceName, uuid, bugHost, wsPath, sni, serverAddress]
     );
 
-    const vlessUri = this.buildVlessUri({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, profileName: profileTag });
-    const vmessUri = this.buildVmessUri({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, bugHost, profileName: profileTag });
-    const netmodJson = this.buildNetmodConfig({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, bugHost, profileName: profileTag });
-    const npvtConfig = this.buildNpvtConfig({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, bugHost, profileName: profileTag });
-    const clashConfigYaml = this.buildClashYamlConfig({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, bugHost, profileName: profileTag });
-    const linuxXrayConfigJson = this.buildLinuxXrayConfig({ uuid, serverAddress: node.public_ip, port: serverPort, wsPath, sni, bugHost });
-    const httpInjectorPayload = this.buildHttpInjectorPayload({ serverAddress: node.public_ip, port: serverPort, wsPath, bugHost, sni });
+    const vlessUri = this.buildVlessUri({ uuid, serverAddress, port: serverPort, wsPath, sni, host, profileName: profileTag });
+    const vmessUri = this.buildVmessUri({ uuid, serverAddress, port: serverPort, wsPath, sni, bugHost: host, profileName: profileTag });
+    const netmodJson = this.buildNetmodConfig({ uuid, serverAddress, port: serverPort, wsPath, sni, bugHost: host, profileName: profileTag });
+    const npvtConfig = this.buildNpvtConfig({ uuid, serverAddress, port: serverPort, wsPath, sni, bugHost: host, profileName: profileTag });
+    const clashConfigYaml = this.buildClashYamlConfig({ uuid, serverAddress, port: serverPort, wsPath, sni, bugHost: host, profileName: profileTag });
+    const linuxXrayConfigJson = this.buildLinuxXrayConfig({ uuid, serverAddress, port: serverPort, wsPath, sni, bugHost: host });
+    const httpInjectorPayload = this.buildHttpInjectorPayload({ serverAddress, port: serverPort, wsPath, bugHost: host, sni });
 
     const qrCodeDataUrl = await QRCode.toDataURL(vlessUri);
     await this.syncClientToEdgeNode(node, uuid, userEmail);
@@ -351,7 +360,7 @@ export class V2RayService {
     return {
       protocol: 'V2RAY_VLESS',
       uuid,
-      serverAddress: node.public_ip,
+      serverAddress,
       port: serverPort,
       wsPath,
       sni,

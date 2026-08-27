@@ -5,10 +5,12 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { db } from '../config/database';
+import { redis, RedisKeys } from '../config/redis';
 import { CostService } from '../services/costService';
 import { WireGuardService } from '../services/wireguardService';
 import { V2RayService } from '../services/v2rayService';
-import { SubscriptionPlan, TunnelProtocol, User } from '../models/types';
+import { QuotaEnforcerService } from '../services/quotaEnforcerService';
+import { SubscriptionPlan, TunnelProtocol, User, VPNPeer } from '../models/types';
 
 const AdminOnboardSchema = z.object({
   email: z.string().email(),
@@ -19,6 +21,7 @@ const AdminOnboardSchema = z.object({
   protocol: z.enum(['WIREGUARD', 'V2RAY_VLESS', 'V2RAY_VMESS']).default('V2RAY_VLESS'),
   bugHost: z.string().default('v.whatsapp.net'),
   sni: z.string().optional(),
+  serverAddress: z.string().optional().nullable(),
 });
 
 export class MetricsController {
@@ -58,6 +61,12 @@ export class MetricsController {
       const existing = await db.query<User>('SELECT id FROM users WHERE email = $1', [email]);
       if (existing.rowCount && existing.rowCount > 0) {
         userId = existing.rows[0].id;
+        const devCountRes = await db.query(`SELECT COUNT(id) as count FROM vpn_peers WHERE user_id = $1 AND status != 'REVOKED'`, [userId]);
+        const currentDevs = parseInt(devCountRes.rows[0]?.count || '0', 10);
+        if (currentDevs >= (plan.max_devices || 1)) {
+          res.status(403).json({ error: `Max devices limit reached (${currentDevs}/${plan.max_devices}) for ${plan.name} plan. Upgrade plan or remove an existing device.` });
+          return;
+        }
       } else {
         const dummyPass = await bcrypt.hash(`Client@${Math.random().toString(36).slice(-8)}!`, 10);
         const userRes = await db.query<User>(
@@ -97,6 +106,7 @@ export class MetricsController {
           deviceName,
           bugHost: bugHost || 'v.whatsapp.net',
           sni: parsed.sni || bugHost,
+          serverAddress: parsed.serverAddress || undefined,
           userEmail: email,
         });
       }
@@ -133,14 +143,20 @@ export class MetricsController {
     try {
       const clientsRes = await db.query(`
         SELECT 
+          u.id,
           u.id as user_id,
           u.email,
           u.full_name,
           u.status as user_status,
           u.created_at,
+          us.billing_cycle_start,
+          us.billing_cycle_end,
+          us.status as subscription_status,
           sp.name as plan_name,
           sp.code as plan_code,
           sp.data_cap_bytes,
+          sp.max_devices,
+          sp.max_speed_mbps,
           COALESCE(bw.total_bytes_used, 0) as total_bytes_used,
           COALESCE(bw.is_cap_exceeded, false) as is_cap_exceeded,
           json_agg(
@@ -156,18 +172,31 @@ export class MetricsController {
             )
           ) FILTER (WHERE p.id IS NOT NULL) as devices
         FROM users u
-        LEFT JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'ACTIVE'
+        LEFT JOIN user_subscriptions us ON us.user_id = u.id AND us.status IN ('ACTIVE', 'EXPIRED')
         LEFT JOIN subscription_plans sp ON sp.id = us.plan_id
         LEFT JOIN bandwidth_cycle_usage bw ON bw.user_id = u.id
-        LEFT JOIN vpn_peers p ON p.user_id = u.id AND p.status = 'ACTIVE'
+        LEFT JOIN vpn_peers p ON p.user_id = u.id AND p.status != 'REVOKED'
         LEFT JOIN vpn_nodes n ON n.id = p.node_id
-        GROUP BY u.id, u.email, u.full_name, u.status, u.created_at, sp.name, sp.code, sp.data_cap_bytes, bw.total_bytes_used, bw.is_cap_exceeded
+        GROUP BY u.id, u.email, u.full_name, u.status, u.created_at, us.billing_cycle_start, us.billing_cycle_end, us.status, sp.name, sp.code, sp.data_cap_bytes, sp.max_devices, sp.max_speed_mbps, bw.total_bytes_used, bw.is_cap_exceeded
         ORDER BY u.created_at DESC
       `);
 
+      const clients = await Promise.all(clientsRes.rows.map(async (client) => {
+        const userCycleKey = RedisKeys.userCycleUsage(client.id);
+        const cached = await redis.hgetall(userCycleKey);
+        let liveBytes = Number(client.total_bytes_used || 0);
+        if (cached && cached.total_bytes) {
+          liveBytes = Math.max(liveBytes, parseInt(cached.total_bytes, 10));
+        }
+        return {
+          ...client,
+          total_bytes_used: liveBytes,
+        };
+      }));
+
       res.json({
-        total: clientsRes.rowCount,
-        clients: clientsRes.rows,
+        total: clients.length,
+        clients: clients,
       });
     } catch (err: any) {
       res.status(500).json({ error: 'Failed to retrieve clients', message: err.message });
@@ -194,6 +223,7 @@ export class MetricsController {
           p.bug_host,
           p.ws_path,
           p.tls_sni,
+          p.server_address,
           p.status,
           p.user_id,
           u.email,
@@ -217,6 +247,7 @@ export class MetricsController {
       }
 
       const peer = peerRes.rows[0];
+      const serverAddress = (peer.server_address && peer.server_address.trim()) ? peer.server_address.trim() : peer.public_ip;
 
       if (!peer.v2ray_uuid) {
         // WireGuard peer — return what we have
@@ -227,30 +258,32 @@ export class MetricsController {
           status: peer.status,
           email: peer.email,
           fullName: peer.full_name,
-          serverAddress: peer.public_ip,
+          serverAddress,
           nodeInfo: `${peer.provider} — ${peer.node_name}`,
           note: 'WireGuard config is stored on the gateway. Use the device config file downloaded at setup.',
         });
         return;
       }
 
-      const { uuid, serverAddress, port, wsPath, sni, bugHost, profileName } = {
+      const isCustomDomain = serverAddress && !/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(serverAddress);
+      const sni = peer.tls_sni || peer.bug_host; // ISP Free Bug Host (e.g. zoom.us)
+      const host = isCustomDomain ? serverAddress : (peer.tls_sni || peer.bug_host); // Cloudflare Domain Host header
+
+      const { uuid, port, wsPath, bugHost, profileName } = {
         uuid: peer.v2ray_uuid,
-        serverAddress: peer.public_ip,
         port: peer.v2ray_port || 443,
         wsPath: peer.ws_path || '/vpn-ws',
-        sni: peer.tls_sni || peer.bug_host,
-        bugHost: peer.bug_host,
+        bugHost: host,
         profileName: `${peer.device_name}-${(peer.bug_host || '').replace(/[^a-z0-9]/gi, '_')}`,
       };
 
-      const vlessUri = V2RayService.buildVlessUri({ uuid, serverAddress, port, wsPath, sni, profileName });
-      const vmessUri = V2RayService.buildVmessUri({ uuid, serverAddress, port, wsPath, sni, bugHost, profileName });
-      const netmodJson = V2RayService.buildNetmodConfig({ uuid, serverAddress, port, wsPath, sni, bugHost, profileName });
-      const npvtConfig = V2RayService.buildNpvtConfig({ uuid, serverAddress, port, wsPath, sni, bugHost, profileName });
-      const clashYaml = V2RayService.buildClashYamlConfig({ uuid, serverAddress, port, wsPath, sni, bugHost, profileName });
-      const linuxJson = V2RayService.buildLinuxXrayConfig({ uuid, serverAddress, port, wsPath, sni, bugHost });
-      const httpPayload = V2RayService.buildHttpInjectorPayload({ serverAddress, port, wsPath, bugHost, sni });
+      const vlessUri = V2RayService.buildVlessUri({ uuid, serverAddress, port, wsPath, sni, host, profileName });
+      const vmessUri = V2RayService.buildVmessUri({ uuid, serverAddress, port, wsPath, sni, bugHost: host, profileName });
+      const netmodJson = V2RayService.buildNetmodConfig({ uuid, serverAddress, port, wsPath, sni, bugHost: host, profileName });
+      const npvtConfig = V2RayService.buildNpvtConfig({ uuid, serverAddress, port, wsPath, sni, bugHost: host, profileName });
+      const clashYaml = V2RayService.buildClashYamlConfig({ uuid, serverAddress, port, wsPath, sni, bugHost: host, profileName });
+      const linuxJson = V2RayService.buildLinuxXrayConfig({ uuid, serverAddress, port, wsPath, sni, bugHost: host });
+      const httpPayload = V2RayService.buildHttpInjectorPayload({ serverAddress, port, wsPath, bugHost: host, sni });
 
       const QRCode = require('qrcode');
       const qrCodeDataUrl = await QRCode.toDataURL(vlessUri);
@@ -293,11 +326,12 @@ export class MetricsController {
       protocol: z.enum(['WIREGUARD', 'V2RAY_VLESS', 'V2RAY_VMESS']).default('V2RAY_VLESS'),
       bugHost: z.string().min(1, 'Bug host required').default('v.whatsapp.net'),
       sni: z.string().optional(),
+      serverAddress: z.string().optional().nullable(),
     });
 
     try {
       const parsed = AddTunnelSchema.parse(req.body);
-      const { userId, nodeId, deviceName, protocol, bugHost } = parsed;
+      const { userId, nodeId, deviceName, protocol, bugHost, serverAddress } = parsed;
 
       // Verify user exists
       const userRes = await db.query<User>('SELECT * FROM users WHERE id = $1', [userId]);
@@ -306,6 +340,30 @@ export class MetricsController {
         return;
       }
       const user = userRes.rows[0];
+
+      // Check Max Devices allowed by user's plan
+      const userPlanRes = await db.query(`
+        SELECT sp.max_devices, sp.name as plan_name 
+        FROM user_subscriptions us
+        JOIN subscription_plans sp ON sp.id = us.plan_id
+        WHERE us.user_id = $1 AND us.status = 'ACTIVE'
+        LIMIT 1
+      `, [userId]);
+      const maxDevices = userPlanRes.rows[0]?.max_devices || 1;
+      const planName = userPlanRes.rows[0]?.plan_name || 'Current';
+
+      const currentDevicesRes = await db.query(
+        `SELECT COUNT(id) as count FROM vpn_peers WHERE user_id = $1 AND status != 'REVOKED'`,
+        [userId]
+      );
+      const currentCount = parseInt(currentDevicesRes.rows[0]?.count || '0', 10);
+      if (currentCount >= maxDevices) {
+        res.status(403).json({
+          error: `Device limit reached (${currentCount}/${maxDevices}) for ${planName} plan. Upgrade package to add more devices.`,
+          field: 'deviceName'
+        });
+        return;
+      }
 
       // Check device name uniqueness for this user
       const existingDevice = await db.query(
@@ -325,6 +383,7 @@ export class MetricsController {
           userId, nodeId, deviceName,
           bugHost: bugHost || 'v.whatsapp.net',
           sni: parsed.sni || bugHost,
+          serverAddress: serverAddress || undefined,
           userEmail: user.email,
         });
       }
@@ -432,7 +491,7 @@ export class MetricsController {
 
     try {
       const peerRes = await db.query(
-       `DELETE FROM vpn_peers WHERE id = $1 RETURNING id, device_name, v2ray_uuid, node_id`,
+        `DELETE FROM vpn_peers WHERE id = $1 RETURNING id, user_id, device_name, v2ray_uuid, client_public_key, node_id`,
         [peerId]
       );
       if (!peerRes.rowCount || peerRes.rowCount === 0) {
@@ -442,19 +501,117 @@ export class MetricsController {
 
       const peer = peerRes.rows[0];
 
-      // Best-effort remove from Xray edge daemon
+      // Remove from edge daemon & Redis
       if (peer.v2ray_uuid) {
         try {
           const nodeRes = await db.query('SELECT * FROM vpn_nodes WHERE id = $1', [peer.node_id]);
           if (nodeRes.rowCount && nodeRes.rowCount > 0) {
             await V2RayService.removeClientFromEdgeNode(nodeRes.rows[0], peer.v2ray_uuid);
           }
+          await redis.del(RedisKeys.peerMapping(peer.v2ray_uuid));
+        } catch (_) {}
+      } else if (peer.client_public_key) {
+        try {
+          const nodeRes = await db.query('SELECT * FROM vpn_nodes WHERE id = $1', [peer.node_id]);
+          if (nodeRes.rowCount && nodeRes.rowCount > 0) {
+            await WireGuardService.removePeerFromEdgeNode(nodeRes.rows[0], peer.client_public_key);
+          }
+          await redis.del(RedisKeys.peerMapping(peer.client_public_key));
         } catch (_) {}
       }
 
-     res.json({ message: `Tunnel "${peer.device_name}" deleted successfully`, peerId: peer.id });
+      // Check if user has any remaining peers
+      const remainingRes = await db.query('SELECT COUNT(id) as cnt FROM vpn_peers WHERE user_id = $1', [peer.user_id]);
+      const remainingPeers = parseInt(remainingRes.rows[0]?.cnt || '0', 10);
+      
+      // If no peers left for this user, clean up user account completely
+      if (remainingPeers === 0) {
+        await redis.del(RedisKeys.userCycleUsage(peer.user_id));
+        await redis.del(RedisKeys.userQuotaLocked(peer.user_id));
+        await redis.del(RedisKeys.userActivePlan(peer.user_id));
+        await db.query('DELETE FROM users WHERE id = $1', [peer.user_id]);
+      }
+
+      res.json({ message: `Tunnel "${peer.device_name}" deleted successfully`, peerId: peer.id });
     } catch (err: any) {
       res.status(500).json({ error: 'Failed to delete tunnel', message: err.message });
+    }
+  }
+
+  /**
+   * Completely delete a client (user account, all tunnels, subscriptions, and bandwidth data)
+   */
+  public static async deleteClient(req: Request, res: Response): Promise<void> {
+    const { userId } = req.params;
+    if (!userId || !/^[0-9a-f-]{36}$/.test(userId)) {
+      res.status(400).json({ error: 'Invalid user ID format', field: 'userId' });
+      return;
+    }
+
+    try {
+      const userRes = await db.query<User>('SELECT * FROM users WHERE id = $1', [userId]);
+      if (!userRes.rowCount || userRes.rowCount === 0) {
+        res.status(404).json({ error: 'Client not found', field: 'userId' });
+        return;
+      }
+      const user = userRes.rows[0];
+
+      // 1. Teardown all active sessions on edge nodes
+      const peersRes = await db.query<VPNPeer>('SELECT * FROM vpn_peers WHERE user_id = $1', [userId]);
+      for (const peer of peersRes.rows) {
+        const nodeRes = await db.query('SELECT * FROM vpn_nodes WHERE id = $1', [peer.node_id]);
+        if (nodeRes.rowCount && nodeRes.rowCount > 0) {
+          const node = nodeRes.rows[0];
+          if (peer.v2ray_uuid) {
+            await V2RayService.removeClientFromEdgeNode(node, peer.v2ray_uuid);
+            await redis.del(RedisKeys.peerMapping(peer.v2ray_uuid));
+          }
+          if (peer.client_public_key) {
+            await WireGuardService.removePeerFromEdgeNode(node, peer.client_public_key);
+            await redis.del(RedisKeys.peerMapping(peer.client_public_key));
+          }
+        }
+      }
+
+      // 2. Clear Redis cache keys
+      await redis.del(RedisKeys.userCycleUsage(userId));
+      await redis.del(RedisKeys.userQuotaLocked(userId));
+      await redis.del(RedisKeys.userActivePlan(userId));
+
+      // 3. Delete user from database (cascades to user_subscriptions, bandwidth_cycle_usage, vpn_peers)
+      await db.query('DELETE FROM users WHERE id = $1', [userId]);
+
+      res.json({ message: `Client "${user.full_name}" <${user.email}> deleted completely`, userId });
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to delete client', message: err.message });
+    }
+  }
+
+  /**
+   * Block / Unblock (Suspend / Activate) a client
+   */
+  public static async toggleClientStatus(req: Request, res: Response): Promise<void> {
+    const { userId } = req.params;
+    try {
+      const userRes = await db.query<User>('SELECT * FROM users WHERE id = $1', [userId]);
+      if (!userRes.rowCount || userRes.rowCount === 0) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      const user = userRes.rows[0];
+
+      if (user.status === 'ACTIVE') {
+        // Block user: revoke all active sessions on edge nodes and mark BLOCKED
+        await QuotaEnforcerService.lockUserForQuotaExceeded(userId);
+        await db.query(`UPDATE users SET status = 'BLOCKED', updated_at = NOW() WHERE id = $1`, [userId]);
+        res.json({ message: `Client ${user.full_name} (${user.email}) has been BLOCKED`, status: 'BLOCKED' });
+      } else {
+        // Unblock user: restore tunnels and mark ACTIVE
+        await QuotaEnforcerService.unlockUser(userId);
+        res.json({ message: `Client ${user.full_name} (${user.email}) has been ACTIVATED`, status: 'ACTIVE' });
+      }
+    } catch (err: any) {
+      res.status(500).json({ error: 'Failed to update client status', message: err.message });
     }
   }
 }

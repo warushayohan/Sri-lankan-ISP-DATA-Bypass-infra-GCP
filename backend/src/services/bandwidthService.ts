@@ -6,6 +6,7 @@ import { config } from '../config/index';
 import { db } from '../config/database';
 import { redis, RedisKeys } from '../config/redis';
 import { QuotaEnforcerService } from './quotaEnforcerService';
+import { WebSocketService } from './websocketService';
 import { BandwidthUsageSummary, NodeTelemetryPayload, PeerTelemetryDelta } from '../models/types';
 
 export class BandwidthService {
@@ -34,7 +35,9 @@ export class BandwidthService {
       JOIN users u ON u.id = p.user_id
       JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'ACTIVE'
       JOIN subscription_plans sp ON sp.id = us.plan_id
-      WHERE p.client_public_key = $1 OR (p.v2ray_uuid IS NOT NULL AND p.v2ray_uuid::text = $1)
+      WHERE p.client_public_key = $1 
+         OR (p.v2ray_uuid IS NOT NULL AND p.v2ray_uuid::text = $1)
+         OR u.email = $1
       LIMIT 1
     `;
     const res = await db.query(query, [publicKey]);
@@ -76,6 +79,8 @@ export class BandwidthService {
       pipeline.hincrby(userCycleKey, 'bytes_tx', delta.delta_tx);
       pipeline.hincrby(userCycleKey, 'total_bytes', totalDelta);
       pipeline.expire(userCycleKey, 86400 * 35); // Key lasts past billing cycle
+      pipeline.set(`peer:${meta.peerId}:online`, '1', 'EX', 90);
+      pipeline.set(`node:${meta.nodeId}:peer:${meta.peerId}:online`, '1', 'EX', 90);
 
       const results = await pipeline.exec();
       const currentTotalUsed = (results?.[2]?.[1] as number) || totalDelta;
@@ -89,6 +94,14 @@ export class BandwidthService {
          VALUES ($1, $2, $3, $4, $5)`,
         [meta.peerId, meta.nodeId, delta.delta_rx, delta.delta_tx, now]
       );
+    }
+
+    // 4. Stream real-time bandwidth update over WebSockets
+    try {
+      const snapshot = await WebSocketService.getCurrentTelemetrySnapshot();
+      WebSocketService.broadcast('bandwidth_update', snapshot);
+    } catch (err) {
+      console.warn('[BandwidthService] WebSocket broadcast error:', err);
     }
   }
 

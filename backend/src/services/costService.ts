@@ -39,6 +39,8 @@ export interface NodeHealthMetric {
   wireguardPort: number;
   v2rayPort: number;
   activePeers: number;
+  liveOnlinePeers?: number;
+  registeredPeers?: number;
   maxPeers: number;
   uptimeHours: number;
   totalBytesTx: number;
@@ -54,8 +56,10 @@ export interface SystemFinancialMetrics {
   monthlyVmInfraCostUsd: number;
   totalEstimatedMonthlyCostUsd: number;
   monthlyGrossRevenueUsd: number;
+  monthlyGrossRevenueLkr: number;
   netGrossProfitUsd: number;
   grossMarginPercentage: number;
+  optimalCapacityUsers?: number;
   nodes: NodeHealthMetric[];
 }
 
@@ -68,7 +72,7 @@ export class CostService {
     const nodesRes = await db.query<VPNNode>(`SELECT * FROM vpn_nodes ORDER BY provider, name ASC`);
     
     // Fetch live GCP machine type if possible (assumes backend runs on GCP for now)
-    let liveGcpMachineType = 'Unknown';
+    let liveGcpMachineType = 'e2-micro';
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1000);
@@ -79,23 +83,37 @@ export class CostService {
       clearTimeout(timeoutId);
       if (mtRes.ok) {
         const fullPath = await mtRes.text();
-        liveGcpMachineType = fullPath.split('/').pop() || 'Unknown';
+        liveGcpMachineType = fullPath.split('/').pop() || 'e2-micro';
       }
     } catch (e) {
-      // Ignore if not on GCP or metadata server unavailable
+      liveGcpMachineType = 'e2-micro';
     }
     
     // 2. Query Total Active Users & Subscription Tiers for Revenue
     const revenueRes = await db.query(`
       SELECT 
         COUNT(u.id) as total_users,
-        COALESCE(SUM(sp.price_cents), 0) as total_cents
+        COALESCE(SUM(
+          CASE 
+            WHEN sp.currency = 'LKR' THEN (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END)
+            WHEN sp.currency = 'USD' THEN (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END) * 328.0
+            ELSE (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END)
+          END
+        ), 0) as total_lkr,
+        COALESCE(SUM(
+          CASE 
+            WHEN sp.currency = 'LKR' THEN (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END) / 328.0
+            WHEN sp.currency = 'USD' THEN (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END)
+            ELSE (CASE WHEN sp.price_cents >= 10000 THEN sp.price_cents / 100.0 ELSE sp.price_cents * 1.0 END) / 328.0
+          END
+        ), 0) as total_usd
       FROM users u
       JOIN user_subscriptions us ON us.user_id = u.id AND us.status = 'ACTIVE'
       JOIN subscription_plans sp ON sp.id = us.plan_id
     `);
     const totalUsers = parseInt(revenueRes.rows[0]?.total_users || '0', 10);
-    const grossRevenueUsd = Number((parseInt(revenueRes.rows[0]?.total_cents || '0', 10) / 100).toFixed(2));
+    const grossRevenueLkr = Number(revenueRes.rows[0]?.total_lkr || 0);
+    const grossRevenueUsd = Number(revenueRes.rows[0]?.total_usd || 0);
 
     // 3. Query Total Aggregated Bandwidth
     const bwRes = await db.query(`
@@ -125,6 +143,24 @@ export class CostService {
       activePeerCountMap[row.node_id] = parseInt(row.active_count, 10);
     }
 
+    const capacityMap: Record<string, number> = {
+      'e2-micro': 30,
+      'e2-small': 75,
+      'e2-medium': 200,
+      'e2-standard-2': 500,
+    };
+    const nodeMaxCapacity = capacityMap[liveGcpMachineType] || 30;
+
+    // Check online transmitting peers from Redis
+    const onlineKeys = await redis.keys(`*node:*:peer:*:online`);
+    const nodeOnlineMap: Record<string, number> = {};
+    for (const rawKey of onlineKeys) {
+      const match = rawKey.match(/node:([^:]+):peer:/);
+      if (match && match[1]) {
+        nodeOnlineMap[match[1]] = (nodeOnlineMap[match[1]] || 0) + 1;
+      }
+    }
+
     for (const node of nodesRes.rows) {
       // Query bandwidth logged for this node
       const nodeBwRes = await db.query(
@@ -137,13 +173,28 @@ export class CostService {
       const rxBytes = Number(nodeBwRes.rows[0]?.rx || 0);
       const txGb = txBytes / (1024 ** 3);
 
-      const pricing = CLOUD_PROVIDER_PRICING[node.provider] || CLOUD_PROVIDER_PRICING.AWS;
-      const monthlyVm = pricing.vmHourlyRate * 730; // 730 hours in a month
+      const pricing = CLOUD_PROVIDER_PRICING[node.provider] || CLOUD_PROVIDER_PRICING.GCP;
+      let vmHourlyRate = pricing.vmHourlyRate;
+      if (node.provider === 'GCP') {
+        const gcpRates: Record<string, number> = {
+          'e2-micro': 0.0084,   // ~$6.13/mo
+          'e2-small': 0.0168,   // ~$12.26/mo
+          'e2-medium': 0.0336,  // ~$24.50/mo
+          'e2-standard-2': 0.067,
+        };
+        vmHourlyRate = gcpRates[liveGcpMachineType] || 0.0084;
+      }
+
+      const monthlyVm = vmHourlyRate * 730; // 730 hours in a month
       const monthlyEgress = txGb * pricing.egressPerGb;
       const nodeTotalCost = monthlyVm + monthlyEgress;
 
       totalVmCost += monthlyVm;
       totalEgressCost += monthlyEgress;
+
+      const liveOnline = nodeOnlineMap[node.id] || 0;
+      const registered = activePeerCountMap[node.id] || 0;
+      const nodeMax = node.provider === 'GCP' ? nodeMaxCapacity : (node.max_peers || 1000);
 
       nodeMetrics.push({
         id: node.id,
@@ -155,8 +206,10 @@ export class CostService {
         status: node.status,
         wireguardPort: node.wireguard_port,
         v2rayPort: node.v2ray_port || 443,
-        activePeers: activePeerCountMap[node.id] || 0,
-        maxPeers: node.max_peers,
+        activePeers: liveOnline > 0 ? liveOnline : registered,
+        liveOnlinePeers: liveOnline,
+        registeredPeers: registered,
+        maxPeers: nodeMax,
         uptimeHours: 730,
         totalBytesTx: txBytes,
         totalBytesRx: rxBytes,
@@ -173,6 +226,8 @@ export class CostService {
     const peersCountRes = await db.query(`SELECT COUNT(id) as cnt FROM vpn_peers WHERE status != 'REVOKED'`);
     const totalPeers = parseInt(peersCountRes.rows[0]?.cnt || '0', 10);
 
+    const totalOptimalCapacity = Math.max(1, nodeMetrics.length) * nodeMaxCapacity;
+
     return {
       totalActiveUsers: totalUsers,
       totalRegisteredPeers: totalPeers,
@@ -180,9 +235,11 @@ export class CostService {
       monthlyEgressCostUsd: Number(totalEgressCost.toFixed(2)),
       monthlyVmInfraCostUsd: Number((totalVmCost + controlPlaneFixedCost).toFixed(2)),
       totalEstimatedMonthlyCostUsd: Number(totalEstimatedMonthlyCost.toFixed(2)),
-      monthlyGrossRevenueUsd: grossRevenueUsd,
+      monthlyGrossRevenueUsd: Number(grossRevenueUsd.toFixed(2)),
+      monthlyGrossRevenueLkr: Number(grossRevenueLkr.toFixed(2)),
       netGrossProfitUsd: Number(netGrossProfit.toFixed(2)),
       grossMarginPercentage: Number(grossMargin.toFixed(1)),
+      optimalCapacityUsers: totalOptimalCapacity,
       nodes: nodeMetrics,
     };
   }

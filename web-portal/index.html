@@ -191,6 +191,18 @@
               <input type="text" id="customBugHost" placeholder="e.g. cdn.example.com">
             </div>
 
+            <!-- Cloudflare Domain / Server Address Override -->
+            <div class="form-group" id="cfDomainGroup">
+              <label for="cfDomainInput" style="display:flex;align-items:center;gap:0.4rem;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 14.0784C21.5 13.2899 20.6745 12.6499 19.7012 12.6499H4.29882C3.32551 12.6499 2.5 13.2899 2.5 14.0784V17.4216C2.5 18.2101 3.32551 18.8501 4.29882 18.8501H19.7012C20.6745 18.8501 21.5 18.2101 21.5 17.4216V14.0784Z"/><path d="M18.5 12.65C18.5 12.65 18.5 8.5 12 5.5C5.5 8.5 5.5 12.65 5.5 12.65"/></svg>
+                Connection Server Address
+                <span style="font-size:0.7rem;background:rgba(255,149,0,0.15);color:#f97316;border:1px solid rgba(249,115,22,0.3);border-radius:4px;padding:1px 6px;font-weight:600;">Cloudflare</span>
+              </label>
+              <input type="text" id="cfDomainInput" value="tehdehzzlw.space" placeholder="e.g. vpn.yourdomain.com" style="font-family:var(--font-mono);"
+                oninput="this.style.borderColor=this.value.trim() ? 'var(--accent-blue)' : ''">
+              <span style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;display:block;">This domain must point to your server IP via Cloudflare (orange cloud). Leave as default or enter your CF proxied domain.</span>
+            </div>
+
             <!-- Edge Gateway Location -->
             <div class="form-group">
               <label for="nodeSelect">Cloud Gateway Server</label>
@@ -221,9 +233,15 @@
     <!-- TAB 2: LIVE BANDWIDTH & QUOTA GAUGE -->
     <!-- ===================================================================== -->
     <section class="tab-content" id="usage-tab">
-      <div class="hero-section">
-        <h1 class="hero-heading">Real-Time Bandwidth & Quota Telemetry</h1>
-        <p class="hero-description">Atomic in-memory Redis telemetry monitoring usage against the active monthly quota tier.</p>
+      <div class="hero-section" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:1rem;">
+        <div>
+          <h1 class="hero-heading">Real-Time Bandwidth &amp; Quota Telemetry</h1>
+          <p class="hero-description">Instantaneous telemetry streaming with sub-second quota enforcement.</p>
+        </div>
+        <div id="wsStreamBadge" class="badge green" style="display:inline-flex;align-items:center;gap:6px;padding:0.4rem 0.85rem;font-size:0.75rem;border-radius:20px;box-shadow:0 0 12px rgba(16,185,129,0.25);">
+          <span class="live-dot pulse" style="width:8px;height:8px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+          <span id="wsStatusText">Live WebSocket Stream: Connected</span>
+        </div>
       </div>
 
       <div class="usage-dashboard-grid">
@@ -488,7 +506,7 @@
         </div>
 
         <div style="overflow-x:auto;">
-          <table class="clients-table" id="plansTable">
+          <table class="data-table" id="plansTable">
             <thead>
               <tr>
                 <th>Code</th>
@@ -545,8 +563,8 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="planPrice">Price (in cents) <span style="color:var(--text-muted);font-size:0.73rem;">LKR 300 = 30000 cents</span></label>
-              <input type="number" id="planPrice" min="0" step="1" placeholder="e.g. 30000" required>
+              <label for="planPrice">Price (LKR / Amount) <span style="color:var(--text-muted);font-size:0.73rem;">e.g. 300 for LKR 300</span></label>
+              <input type="number" id="planPrice" min="0" step="1" placeholder="e.g. 300" required>
               <span class="field-error" id="err-planPrice"></span>
             </div>
             <div class="form-group">
@@ -804,6 +822,13 @@
                 <select id="addNodeSelect"></select>
               </div>
             </div>
+            <div class="form-group" style="margin-bottom:0.75rem;">
+              <label for="addCfDomainInput" style="display:flex;align-items:center;gap:0.4rem;">
+                Connection Server Address
+                <span style="font-size:0.7rem;background:rgba(255,149,0,0.15);color:#f97316;border:1px solid rgba(249,115,22,0.3);border-radius:4px;padding:1px 6px;font-weight:600;">Cloudflare</span>
+              </label>
+              <input type="text" id="addCfDomainInput" value="tehdehzzlw.space" placeholder="e.g. vpn.yourdomain.com" style="font-family:var(--font-mono);">
+            </div>
             <span class="field-error" id="err-addTunnel" style="margin-bottom:0.75rem;display:block;"></span>
             <div class="modal-actions">
               <button type="button" class="secondary-btn" onclick="closeManageModal()">Cancel</button>
@@ -863,6 +888,18 @@
               </button>
             </div>
           </form>
+
+          <!-- Danger Zone: Delete Client Account -->
+          <div style="margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border-color);display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <span style="font-size:0.8rem;font-weight:700;color:var(--accent-red);display:block;">Danger Zone</span>
+              <span style="font-size:0.72rem;color:var(--text-muted);">Permanently remove this client and all active tunnels</span>
+            </div>
+            <button type="button" class="delete-tunnel-btn" id="modalDeleteClientBtn" style="padding:0.4rem 0.8rem;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+              Delete Client Account
+            </button>
+          </div>
         </div>
       </div>
     </div>

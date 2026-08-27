@@ -32,7 +32,7 @@ module "gcp_control_plane_portal" {
   project_id         = var.gcp_project_id
   region             = var.gcp_region
   zone               = var.gcp_zone
-  machine_type       = "e2-small"
+  machine_type       = "e2-micro"
   network_name       = "vpn-gcp-prod-vpc"
   subnet_cidr        = "10.200.1.0/24"
   admin_allowed_ips  = var.admin_allowed_ips

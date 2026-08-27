@@ -5,7 +5,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: telecom_vpn_postgres
-    restart: unless-stopped
+    restart: always
     environment:
       POSTGRES_USER: postgres_admin
       POSTGRES_PASSWORD: secure_admin_password
@@ -26,7 +26,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: telecom_vpn_redis
-    restart: unless-stopped
+    restart: always
     ports:
       - "6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
@@ -42,7 +42,7 @@ services:
   vault:
     image: hashicorp/vault:1.15
     container_name: telecom_vpn_vault
-    restart: unless-stopped
+    restart: always
     ports:
       - "8200:8200"
     environment:
@@ -57,7 +57,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: telecom_vpn_backend
-    restart: unless-stopped
+    restart: always
     ports:
       - "4000:4000"
       - "80:4000"

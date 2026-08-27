@@ -1,8 +1,6 @@
-// ==============================================================================
-// Commercial WireGuard VPN Backend Application Entrypoint
-// ==============================================================================
 import path from 'path';
 import fs from 'fs';
+import http from 'http';
 import express, { Express, Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -23,8 +21,12 @@ import { PlansController } from './controllers/plansController';
 import { authenticateToken, AuthRequest } from './middleware/authMiddleware';
 import { checkQuotaStatus } from './middleware/quotaMiddleware';
 import { BandwidthService } from './services/bandwidthService';
+import { QuotaEnforcerService } from './services/quotaEnforcerService';
+import { WebSocketService } from './services/websocketService';
 
 const app: Express = express();
+const server = http.createServer(app);
+WebSocketService.init(server);
 
 // Security & Parsing Middleware
 app.use(
@@ -89,7 +91,9 @@ app.get('/api/isp/bug-hosts', ISPController.listBugHosts);
 app.get('/api/admin/metrics', MetricsController.getMetrics);
 app.post('/api/admin/onboard', MetricsController.adminOnboardClient);
 app.get('/api/admin/clients', MetricsController.listAllClients);
+app.delete('/api/admin/clients/:userId', MetricsController.deleteClient);
 app.post('/api/admin/clients/:userId/tunnels', MetricsController.addTunnelToClient);
+app.post('/api/admin/clients/:userId/toggle-status', MetricsController.toggleClientStatus);
 app.put('/api/admin/clients/:userId/subscription', MetricsController.editClientSubscription);
 app.get('/api/admin/tunnels/:peerId/profile', MetricsController.getClientTunnelProfile);
 app.delete('/api/admin/tunnels/:peerId', MetricsController.deleteTunnel);
@@ -152,6 +156,15 @@ cron.schedule('*/10 * * * * *', async () => {
   }
 });
 
+// Auto-disable subscriptions past their 1-month (30-day) validity limit
+cron.schedule('*/10 * * * *', async () => {
+  try {
+    await QuotaEnforcerService.sweepExpiredSubscriptions();
+  } catch (err) {
+    console.error('[Cron Error] Expired subscription sweeper failed:', err);
+  }
+});
+
 // -----------------------------------------------------------------------------
 // Application Bootstrap
 // -----------------------------------------------------------------------------
@@ -160,10 +173,17 @@ const startServer = async () => {
     // 1. Initialize Vault connection
     await vaultService.initialize();
 
-    // 2. Start HTTP Listener
-    app.listen(config.port, () => {
+    // 2. Ensure database schema updates
+    try {
+      await db.query(`ALTER TABLE vpn_peers ADD COLUMN IF NOT EXISTS server_address VARCHAR(255);`);
+    } catch (dbErr) {
+      console.warn('[DB Init] server_address column migration check:', dbErr);
+    }
+
+    // 3. Start HTTP & WebSocket Listener
+    server.listen(config.port, () => {
       console.log(`====================================================`);
-      console.log(`  VPN Control Plane & Bandwidth Engine Started     `);
+      console.log(`  VPN Control Plane & WebSocket Engine Started     `);
       console.log(`  Port: ${config.port} | Mode: ${config.env}       `);
       console.log(`====================================================`);
     });

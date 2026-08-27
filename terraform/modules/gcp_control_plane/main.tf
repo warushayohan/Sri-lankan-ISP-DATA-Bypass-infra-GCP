@@ -164,11 +164,17 @@ resource "null_resource" "deploy_portal" {
   provisioner "remote-exec" {
     inline = [
       "while [ ! -f /var/log/cloud-init-done ]; do sleep 5; echo 'Waiting for cloud-init to finish...'; done",
-      "sudo mkdir -p /opt/telecom-vpn-portal",
+      "sudo mkdir -p /opt/telecom-vpn-portal /var/backups/postgres",
       "sudo tar -xzf /tmp/portal.tar.gz -C /opt/telecom-vpn-portal",
       "sudo chmod -R 755 /opt/telecom-vpn-portal",
       "cd /opt/telecom-vpn-portal",
-      "sudo docker compose up -d --build"
+      "sudo docker compose up -d --build",
+      "printf '[Unit]\\nDescription=Telecom VPN Portal & PostgreSQL Persistence\\nRequires=docker.service\\nAfter=docker.service network.target\\n\\n[Service]\\nType=oneshot\\nRemainAfterExit=yes\\nWorkingDirectory=/opt/telecom-vpn-portal\\nExecStart=/usr/bin/docker compose up -d\\nExecStop=/usr/bin/docker compose stop\\nTimeoutStartSec=0\\n\\n[Install]\\nWantedBy=multi-user.target\\n' | sudo tee /etc/systemd/system/telecom-portal.service > /dev/null",
+      "sudo systemctl daemon-reload",
+      "sudo systemctl enable telecom-portal.service",
+      "printf '#!/usr/bin/env bash\\nmkdir -p /var/backups/postgres\\ndocker exec telecom_vpn_postgres pg_dump -U postgres_admin vpndb | gzip > /var/backups/postgres/vpndb_$(date +%%Y%%m%%d_%%H%%M%%S).sql.gz 2>/dev/null || true\\nfind /var/backups/postgres -name \"*.sql.gz\" -mtime +7 -delete || true\\n' | sudo tee /opt/telecom-vpn-portal/backup_db.sh > /dev/null",
+      "sudo chmod +x /opt/telecom-vpn-portal/backup_db.sh",
+      "(sudo crontab -l 2>/dev/null | grep -v 'backup_db.sh'; echo '0 */6 * * * /opt/telecom-vpn-portal/backup_db.sh') | sudo crontab -"
     ]
 
     connection {

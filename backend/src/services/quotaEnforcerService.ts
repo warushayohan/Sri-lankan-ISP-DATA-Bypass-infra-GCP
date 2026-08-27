@@ -6,6 +6,7 @@ import { db } from '../config/database';
 import { redis, RedisKeys } from '../config/redis';
 import { WireGuardService } from './wireguardService';
 import { V2RayService } from './v2rayService';
+import { WebSocketService } from './websocketService';
 import { config } from '../config/index';
 import { VPNNode, VPNPeer } from '../models/types';
 
@@ -71,6 +72,11 @@ export class QuotaEnforcerService {
         }
       }
     }
+
+    try {
+      const snapshot = await WebSocketService.getCurrentTelemetrySnapshot();
+      WebSocketService.broadcast('bandwidth_update', snapshot);
+    } catch (e) {}
   }
 
   /**
@@ -96,7 +102,7 @@ export class QuotaEnforcerService {
       `UPDATE vpn_peers p
        SET status = 'ACTIVE', updated_at = NOW()
        FROM users u
-       WHERE p.user_id = u.id AND p.user_id = $1 AND p.status = 'QUOTA_LOCKED'
+       WHERE p.user_id = u.id AND p.user_id = $1 AND p.status IN ('QUOTA_LOCKED', 'BLOCKED', 'REVOKED')
        RETURNING p.*, u.email`,
       [userId]
     );
@@ -116,6 +122,11 @@ export class QuotaEnforcerService {
         }
       }
     }
+
+    try {
+      const snapshot = await WebSocketService.getCurrentTelemetrySnapshot();
+      WebSocketService.broadcast('bandwidth_update', snapshot);
+    } catch (e) {}
   }
 
   /**
@@ -125,5 +136,39 @@ export class QuotaEnforcerService {
     const lockKey = RedisKeys.userQuotaLocked(userId);
     const locked = await redis.get(lockKey);
     return locked === 'true';
+  }
+
+  /**
+   * Check and sweep all expired subscriptions (1 month / 30 days limit)
+   * Disables user and revokes active VPN connection from edge nodes
+   */
+  public static async sweepExpiredSubscriptions(): Promise<number> {
+    const expiredRes = await db.query<{ user_id: string; full_name: string; email: string }>(`
+      SELECT us.user_id, u.full_name, u.email
+      FROM user_subscriptions us
+      JOIN users u ON u.id = us.user_id
+      WHERE us.status = 'ACTIVE'
+        AND us.billing_cycle_end < NOW()
+    `);
+
+    if (!expiredRes.rowCount || expiredRes.rowCount === 0) {
+      return 0;
+    }
+
+    console.log(`[Expiry Sweeper] Found ${expiredRes.rowCount} expired subscriptions past 1 month limit. Auto-disabling...`);
+
+    for (const sub of expiredRes.rows) {
+      console.log(`[Expiry Sweeper] Auto-disabling expired user ${sub.full_name} (${sub.email})...`);
+      await this.lockUserForQuotaExceeded(sub.user_id);
+      await db.query(`UPDATE user_subscriptions SET status = 'EXPIRED', updated_at = NOW() WHERE user_id = $1 AND status = 'ACTIVE'`, [sub.user_id]);
+      await db.query(`UPDATE users SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1`, [sub.user_id]);
+    }
+
+    try {
+      const snapshot = await WebSocketService.getCurrentTelemetrySnapshot();
+      WebSocketService.broadcast('bandwidth_update', snapshot);
+    } catch (e) {}
+
+    return expiredRes.rowCount;
   }
 }
