@@ -58,14 +58,58 @@ export class MetricsController {
 
       // 2. Check or Create User
       let userId: string;
-      const existing = await db.query<User>('SELECT id FROM users WHERE email = $1', [email]);
+      let finalDeviceName = deviceName;
+      const existing = await db.query<User>('SELECT id, full_name, email FROM users WHERE email = $1', [email]);
       if (existing.rowCount && existing.rowCount > 0) {
         userId = existing.rows[0].id;
+
+        // Unblock user if they were previously suspended/blocked
+        await db.query(`UPDATE users SET status = 'ACTIVE', updated_at = NOW() WHERE id = $1`, [userId]);
+        await redis.del(RedisKeys.userQuotaLocked(userId));
+
+        // Get user's active plan
+        const userSubRes = await db.query(`
+          SELECT sp.* 
+          FROM user_subscriptions us
+          JOIN subscription_plans sp ON sp.id = us.plan_id
+          WHERE us.user_id = $1 AND us.status = 'ACTIVE'
+          LIMIT 1
+        `, [userId]);
+        const effectivePlan = userSubRes.rows[0] || plan;
+
         const devCountRes = await db.query(`SELECT COUNT(id) as count FROM vpn_peers WHERE user_id = $1 AND status != 'REVOKED'`, [userId]);
         const currentDevs = parseInt(devCountRes.rows[0]?.count || '0', 10);
-        if (currentDevs >= (plan.max_devices || 1)) {
-          res.status(403).json({ error: `Max devices limit reached (${currentDevs}/${plan.max_devices}) for ${plan.name} plan. Upgrade plan or remove an existing device.` });
+        if (currentDevs >= (effectivePlan.max_devices || 1)) {
+          res.status(403).json({ 
+            error: `Max devices limit reached (${currentDevs}/${effectivePlan.max_devices}) for registered client "${email}". Upgrade package in Clients Roster to add more devices.`,
+            field: 'email'
+          });
           return;
+        }
+
+        // If this device name already exists for the user, make it unique
+        const devExists = await db.query('SELECT id FROM vpn_peers WHERE user_id = $1 AND device_name = $2', [userId, deviceName]);
+        if (devExists.rowCount && devExists.rowCount > 0) {
+          finalDeviceName = `${deviceName}-${currentDevs + 1}`;
+        }
+
+        // If user didn't have an active subscription, assign one
+        if (!userSubRes.rowCount || userSubRes.rowCount === 0) {
+          const now = new Date();
+          const cycleEnd = new Date(now);
+          cycleEnd.setDate(cycleEnd.getDate() + 30);
+          const subRes = await db.query(
+            `INSERT INTO user_subscriptions (user_id, plan_id, status, billing_cycle_start, billing_cycle_end)
+             VALUES ($1, $2, 'ACTIVE', $3, $4)
+             RETURNING id`,
+            [userId, plan.id, now, cycleEnd]
+          );
+          await db.query(
+            `INSERT INTO bandwidth_cycle_usage (user_id, subscription_id, cycle_start, cycle_end)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, cycle_start, cycle_end) DO NOTHING`,
+            [userId, subRes.rows[0].id, now, cycleEnd]
+          );
         }
       } else {
         const dummyPass = await bcrypt.hash(`Client@${Math.random().toString(36).slice(-8)}!`, 10);
@@ -90,7 +134,8 @@ export class MetricsController {
 
         await db.query(
           `INSERT INTO bandwidth_cycle_usage (user_id, subscription_id, cycle_start, cycle_end)
-           VALUES ($1, $2, $3, $4)`,
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (user_id, cycle_start, cycle_end) DO NOTHING`,
           [userId, subRes.rows[0].id, now, cycleEnd]
         );
       }
@@ -98,12 +143,12 @@ export class MetricsController {
       // 3. Generate Device Configuration
       let clientConfig: any;
       if (protocol === 'WIREGUARD') {
-        clientConfig = await WireGuardService.provisionPeer(userId, nodeId, deviceName);
+        clientConfig = await WireGuardService.provisionPeer(userId, nodeId, finalDeviceName);
       } else {
         clientConfig = await V2RayService.provisionV2RayPeer({
           userId,
           nodeId,
-          deviceName,
+          deviceName: finalDeviceName,
           bugHost: bugHost || 'v.whatsapp.net',
           sni: parsed.sni || bugHost,
           serverAddress: parsed.serverAddress || undefined,
@@ -112,16 +157,18 @@ export class MetricsController {
       }
 
       res.status(201).json({
-        message: 'Client onboarded successfully',
+        message: existing.rowCount && existing.rowCount > 0
+          ? `Device "${finalDeviceName}" added to existing client "${email}"`
+          : 'Client onboarded successfully',
         client: {
           id: userId,
           email,
-          fullName,
+          fullName: existing.rows[0]?.full_name || fullName,
           plan: plan.name,
           dataCapBytes: plan.data_cap_bytes,
         },
         device: {
-          deviceName,
+          deviceName: finalDeviceName,
           protocol,
           bugHost: protocol !== 'WIREGUARD' ? bugHost : 'Direct UDP',
         },

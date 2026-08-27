@@ -280,12 +280,18 @@ export class V2RayService {
         console.warn(`[V2RayService] Failed to fetch max_devices for email ${email}`);
       }
 
-      const endpoint = `${node.daemon_api_endpoint}/api/peers`;
-      await axios.post(
+      let baseEndpoint = node.daemon_api_endpoint;
+      if (baseEndpoint.includes('localhost') || baseEndpoint.includes('127.0.0.1')) {
+        baseEndpoint = baseEndpoint.replace(/localhost|127\.0\.0\.1/, '172.17.0.1');
+      }
+      const endpoint = `${baseEndpoint}/api/peers`;
+      console.log(`[V2RayService] Syncing client UUID ${uuid} (${email}) to daemon: ${endpoint}`);
+      const resp = await axios.post(
         endpoint,
         { protocol: 'V2RAY_VLESS', v2ray_uuid: uuid, email, max_devices },
-        { headers: { 'X-Node-Secret': config.nodes.apiSecret }, timeout: 4000 }
+        { headers: { 'X-Node-Secret': config.nodes.apiSecret }, timeout: 6000 }
       );
+      console.log(`[V2RayService] Sync result from daemon:`, resp.status, resp.data);
       return true;
     } catch (err: any) {
       console.warn(`[V2RayService] Failed to notify edge node ${node.id}:`, err.message);
@@ -298,11 +304,17 @@ export class V2RayService {
    */
   public static async removeClientFromEdgeNode(node: VPNNode, uuid: string): Promise<boolean> {
     try {
-      const endpoint = `${node.daemon_api_endpoint}/api/peers/${encodeURIComponent(uuid)}`;
-      await axios.delete(endpoint, {
+      let baseEndpoint = node.daemon_api_endpoint;
+      if (baseEndpoint.includes('localhost') || baseEndpoint.includes('127.0.0.1')) {
+        baseEndpoint = baseEndpoint.replace(/localhost|127\.0\.0\.1/, '172.17.0.1');
+      }
+      const endpoint = `${baseEndpoint}/api/peers/${encodeURIComponent(uuid)}`;
+      console.log(`[V2RayService] Removing client UUID ${uuid} from daemon: ${endpoint}`);
+      const resp = await axios.delete(endpoint, {
         headers: { 'X-Node-Secret': config.nodes.apiSecret },
-        timeout: 4000,
+        timeout: 6000,
       });
+      console.log(`[V2RayService] Remove result from daemon:`, resp.status, resp.data);
       return true;
     } catch (err: any) {
       console.warn(`[V2RayService] Failed to remove V2Ray client ${uuid} from node ${node.id}:`, err.message);

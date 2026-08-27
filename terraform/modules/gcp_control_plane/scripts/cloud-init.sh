@@ -85,7 +85,12 @@ cat <<'EOF_XRAY' > /etc/xray/config.json
             "level": 0
           }
         ],
-        "decryption": "none"
+        "decryption": "none",
+        "fallbacks": [
+          {
+            "dest": 80
+          }
+        ]
       },
       "streamSettings": {
         "network": "ws",
@@ -181,26 +186,30 @@ def remove_limit(uuid_str):
 
 def add_xray_client(uuid_str, email_str):
     try:
-        with open("/usr/local/etc/xray/config.json", "r") as f:
-            config = json.load(f)
-        clients = config["inbounds"][0]["settings"]["clients"]
-        if not any(c.get("id") == uuid_str for c in clients):
-            clients.append({"id": uuid_str, "email": email_str, "level": 0, "flow": ""})
-            with open("/usr/local/etc/xray/config.json", "w") as f:
-                json.dump(config, f, indent=2)
-            subprocess.run(["systemctl", "restart", "xray"], check=True)
+        for cfg_path in ["/etc/xray/config.json", "/usr/local/etc/xray/config.json"]:
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r") as f:
+                    config = json.load(f)
+                clients = config["inbounds"][0]["settings"]["clients"]
+                if not any(c.get("id") == uuid_str for c in clients):
+                    clients.append({"id": uuid_str, "email": email_str, "level": 0, "flow": ""})
+                    with open(cfg_path, "w") as f:
+                        json.dump(config, f, indent=2)
+        subprocess.run(["systemctl", "restart", "xray"], check=True)
         return True, ""
     except Exception as e:
         return False, str(e)
 
 def remove_xray_client(uuid_str):
     try:
-        with open("/usr/local/etc/xray/config.json", "r") as f:
-            config = json.load(f)
-        clients = config["inbounds"][0]["settings"]["clients"]
-        config["inbounds"][0]["settings"]["clients"] = [c for c in clients if c.get("id") != uuid_str and c.get("email") != uuid_str]
-        with open("/usr/local/etc/xray/config.json", "w") as f:
-            json.dump(config, f, indent=2)
+        for cfg_path in ["/etc/xray/config.json", "/usr/local/etc/xray/config.json"]:
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r") as f:
+                    config = json.load(f)
+                clients = config["inbounds"][0]["settings"]["clients"]
+                config["inbounds"][0]["settings"]["clients"] = [c for c in clients if c.get("id") != uuid_str and c.get("email") != uuid_str]
+                with open(cfg_path, "w") as f:
+                    json.dump(config, f, indent=2)
         subprocess.run(["systemctl", "restart", "xray"], check=True)
         return True
     except Exception as e:

@@ -50,7 +50,7 @@ resource "google_compute_address" "portal_static_ip" {
 }
 
 # 3. Firewall Rules
-# 3.1. Admin Web Portal & Backend API (Restricted ONLY to Whitelisted Admin IPs)
+# 3.1. Admin Web Portal & Backend API (Public / Cloudflare Proxied HTTP)
 resource "google_compute_firewall" "allow_web_portal_admin" {
   name    = "allow-web-portal-${var.region}"
   network = google_compute_network.vpn_network.name
@@ -61,7 +61,7 @@ resource "google_compute_firewall" "allow_web_portal_admin" {
     ports    = ["80", "4000"]
   }
 
-  source_ranges = var.admin_allowed_ips
+  source_ranges = ["0.0.0.0/0"]
   target_tags   = ["web-portal-server"]
 }
 
@@ -163,7 +163,7 @@ resource "null_resource" "deploy_portal" {
 
   provisioner "remote-exec" {
     inline = [
-      "while [ ! -f /var/log/cloud-init-done ]; do sleep 5; echo 'Waiting for cloud-init to finish...'; done",
+      "echo 'Deploying Telecom VPN Portal...'",
       "sudo mkdir -p /opt/telecom-vpn-portal /var/backups/postgres",
       "sudo tar -xzf /tmp/portal.tar.gz -C /opt/telecom-vpn-portal",
       "sudo chmod -R 755 /opt/telecom-vpn-portal",
@@ -174,7 +174,9 @@ resource "null_resource" "deploy_portal" {
       "sudo systemctl enable telecom-portal.service",
       "printf '#!/usr/bin/env bash\\nmkdir -p /var/backups/postgres\\ndocker exec telecom_vpn_postgres pg_dump -U postgres_admin vpndb | gzip > /var/backups/postgres/vpndb_$(date +%%Y%%m%%d_%%H%%M%%S).sql.gz 2>/dev/null || true\\nfind /var/backups/postgres -name \"*.sql.gz\" -mtime +7 -delete || true\\n' | sudo tee /opt/telecom-vpn-portal/backup_db.sh > /dev/null",
       "sudo chmod +x /opt/telecom-vpn-portal/backup_db.sh",
-      "(sudo crontab -l 2>/dev/null | grep -v 'backup_db.sh'; echo '0 */6 * * * /opt/telecom-vpn-portal/backup_db.sh') | sudo crontab -"
+      "(sudo crontab -l 2>/dev/null | grep -v 'backup_db.sh'; echo '0 */6 * * * /opt/telecom-vpn-portal/backup_db.sh') | sudo crontab -",
+      "sudo python3 -c 'import json; [open(p, \"w\").write(json.dumps(dict(json.load(open(p)), inbounds=[dict(ib, settings=dict(ib.get(\"settings\", {}), fallbacks=[{\"dest\": 80}])) if ib.get(\"port\") == 443 else ib for ib in json.load(open(p)).get(\"inbounds\", [])]), indent=2)) for p in [\"/etc/xray/config.json\", \"/usr/local/etc/xray/config.json\"] if open(p)]' || true",
+      "sudo systemctl restart vpn-edge-daemon xray || true"
     ]
 
     connection {

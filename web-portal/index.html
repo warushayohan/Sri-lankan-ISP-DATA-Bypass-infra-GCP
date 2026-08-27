@@ -6,6 +6,15 @@
   <title>Telecom VPN | Enterprise Edge Control Plane & Onboarding Portal</title>
   <meta name="description" content="Automated commercial WireGuard and V2Ray/SNI social package tunneling platform with real-time multi-cloud bandwidth and cost monitoring.">
   
+  <!-- PWA & Mobile Web App Capabilities -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="TelecomVPN">
+  <link rel="apple-touch-icon" href="/icons/icon.svg">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  
   <!-- Modern Professional Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,8 +26,6 @@
   <!-- Navigation Header -->
   <header class="app-header">
     <div class="header-container">
-
-
       <!-- Cloud Nodes Status Indicators -->
       <div class="nodes-status-bar" id="nodesStatusBar">
         <div class="node-pill gcp-pill"><span class="status-dot online"></span> GCP us-central1</div>
@@ -27,26 +34,25 @@
       <!-- Navigation Tabs -->
       <nav class="nav-tabs">
         <button class="nav-btn active" data-tab="onboard-tab" id="navOnboard">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-          Client Onboarding
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          <span>Onboarding</span>
         </button>
-         <button class="nav-btn" data-tab="admin-tab" id="navAdmin">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          Clients Roster
+        <button class="nav-btn" data-tab="admin-tab" id="navAdmin">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Clients Roster</span>
         </button>
-            <button class="nav-btn" data-tab="plans-tab" id="navPlans">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-          Data Packages
+        <button class="nav-btn" data-tab="plans-tab" id="navPlans">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span>Data Packages</span>
         </button>
         <button class="nav-btn" data-tab="usage-tab" id="navUsage">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-          Bandwidth Gauge
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+          <span>Live Bandwidth</span>
         </button>
         <button class="nav-btn" data-tab="infra-tab" id="navInfra">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-          Infra & Cost Monitor
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          <span>Infra Monitor</span>
         </button>
-    
       </nav>
     </div>
   </header>
@@ -244,13 +250,13 @@
         </div>
       </div>
 
-      <div class="usage-dashboard-grid">
+      <div class="usage-dashboard-container">
         <!-- Circular Gauge Card -->
         <div class="glass-card gauge-card">
           <h2 class="card-title text-center">Monthly Bandwidth Consumption</h2>
           
           <div class="circular-meter-container">
-            <svg class="progress-ring" width="220" height="220">
+            <svg class="progress-ring" viewBox="0 0 220 220" width="220" height="220">
               <circle class="progress-ring-bg" stroke="#e2e8f0" stroke-width="12" fill="transparent" r="90" cx="110" cy="110"/>
               <circle id="progressRingBar" class="progress-ring-bar" stroke="#2563eb" stroke-width="12" stroke-linecap="round" fill="transparent" r="90" cx="110" cy="110"/>
             </svg>
@@ -275,64 +281,24 @@
             </div>
           </div>
         </div>
-
-        <!-- Bandwidth Analytics & Status Card -->
-        <div class="glass-card quota-status-card">
-          <h2 class="card-title">Quota Enforcement Policy</h2>
-          
-          <div class="quota-rules-list">
-            <div class="rule-item">
-              <div class="rule-icon info">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-              </div>
-              <div class="rule-details">
-                <strong>Real-Time Telemetry Tracking</strong>
-                <p>Bandwidth usage deltas are captured every 5 seconds via Redis atomic counters.</p>
-              </div>
-            </div>
-            <div class="rule-item">
-              <div class="rule-icon warn">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              </div>
-              <div class="rule-details">
-                <strong>80% &amp; 95% Quota Warning Thresholds</strong>
-                <p>Automated threshold notifications activate as client consumption approaches subscription limits.</p>
-              </div>
-            </div>
-            <div class="rule-item">
-              <div class="rule-icon lock">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              </div>
-              <div class="rule-details">
-                <strong>100% Data Cap Auto-Disconnect</strong>
-                <p>Tunnel sessions are automatically locked upon full quota consumption to prevent billing overages.</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="cycle-info-box">
-            <span class="cycle-title">Billing Cycle End Date:</span>
-            <span class="cycle-date" id="billingCycleEndDate">In 28 Days</span>
-          </div>
-        </div>
       </div>
 
       <!-- Summary Stats Bar -->
-      <div style="display:flex;gap:1rem;margin-top:1.5rem;flex-wrap:wrap;">
-        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
-          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Total Consumed (All Clients)</div>
-          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-blue);font-family:var(--font-mono);" id="bwTotalUsed">— GB</div>
+      <div class="usage-summary-grid">
+        <div class="glass-card stat-metric-box">
+          <div class="metric-label">Total Consumed (All Clients)</div>
+          <div class="metric-value blue" id="bwTotalUsed">— GB</div>
         </div>
-        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
-          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Active Subscribers</div>
-          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-green);font-family:var(--font-mono);" id="bwActiveUsers">—</div>
+        <div class="glass-card stat-metric-box">
+          <div class="metric-label">Active Subscribers</div>
+          <div class="metric-value green" id="bwActiveUsers">—</div>
         </div>
-        <div class="glass-card" style="flex:1;min-width:150px;padding:1rem 1.25rem;text-align:center;">
-          <div style="font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.3rem;">Quota Exceeded</div>
-          <div style="font-size:1.4rem;font-weight:800;color:var(--accent-red);font-family:var(--font-mono);" id="bwQuotaExceeded">—</div>
+        <div class="glass-card stat-metric-box">
+          <div class="metric-label">Quota Exceeded</div>
+          <div class="metric-value red" id="bwQuotaExceeded">—</div>
         </div>
-        <div style="display:flex;align-items:center;">
-          <button class="secondary-btn" onclick="loadBandwidthUsage()" style="height:fit-content;">
+        <div class="refresh-action-box">
+          <button class="secondary-btn" onclick="loadBandwidthUsage()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
             Refresh
           </button>
@@ -815,12 +781,17 @@
                   <option value="m.youtube.com">YouTube Unlimited (m.youtube.com)</option>
                   <option value="images.zoom.us">Zoom / Work Package (images.zoom.us)</option>
                   <option value="teams.microsoft.com">MS Teams Package</option>
+                  <option value="custom">Custom Bug Host Domain...</option>
                 </select>
               </div>
               <div class="form-group">
                 <label for="addNodeSelect">Cloud Gateway Server</label>
                 <select id="addNodeSelect"></select>
               </div>
+            </div>
+            <div class="form-group" id="addCustomHostGroup" style="display:none;margin-bottom:0.75rem;">
+              <label for="addCustomBugHost">Custom SNI Host Domain</label>
+              <input type="text" id="addCustomBugHost" placeholder="e.g. video.twimg.com, web.zoom.us, cdn.example.com">
             </div>
             <div class="form-group" style="margin-bottom:0.75rem;">
               <label for="addCfDomainInput" style="display:flex;align-items:center;gap:0.4rem;">
@@ -905,13 +876,30 @@
     </div>
   </div>
 
-  <footer class="app-footer">
-    <div class="footer-container">
-      <span>Enterprise WireGuard &amp; V2Ray Edge Platform</span>
-      <span>PostgreSQL • Redis • HashiCorp Vault • Terraform</span>
-    </div>
-  </footer>
+  <!-- Mobile Bottom Tab Navigation Bar (Fixed Native-Style) -->
+  <nav class="mobile-bottom-nav">
+    <button class="mobile-nav-item active" data-tab="onboard-tab">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+      <span>Onboard</span>
+    </button>
+    <button class="mobile-nav-item" data-tab="admin-tab">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>Roster</span>
+    </button>
+    <button class="mobile-nav-item" data-tab="plans-tab">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      <span>Plans</span>
+    </button>
+    <button class="mobile-nav-item" data-tab="usage-tab">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10M18 20V4M6 20v-4"/></svg>
+      <span>Usage</span>
+    </button>
+    <button class="mobile-nav-item" data-tab="infra-tab">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+      <span>Infra</span>
+    </button>
+  </nav>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

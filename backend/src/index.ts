@@ -165,6 +165,20 @@ cron.schedule('*/10 * * * *', async () => {
   }
 });
 
+// Fallback Route for SPA / Web Portal
+app.get('*', (req: Request, res: Response) => {
+  if (req.path.startsWith('/api/')) {
+    res.status(404).json({ error: 'Endpoint not found' });
+    return;
+  }
+  const indexPath = path.join(webPortalPath, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    res.sendFile(indexPath);
+  } else {
+    res.status(404).send('Web Portal Index Not Found');
+  }
+});
+
 // -----------------------------------------------------------------------------
 // Application Bootstrap
 // -----------------------------------------------------------------------------

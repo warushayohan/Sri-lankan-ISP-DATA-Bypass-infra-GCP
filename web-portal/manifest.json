@@ -1,0 +1,43 @@
+{
+  "name": "Telecom VPN Control Center",
+  "short_name": "TelecomVPN",
+  "description": "Enterprise Telecom WireGuard & V2Ray Edge Management Portal",
+  "start_url": "/",
+  "id": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "categories": ["utilities", "productivity", "networking"],
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Onboard Client",
+      "short_name": "Onboard",
+      "description": "Generate instant VPN / V2Ray configs",
+      "url": "/#onboard-tab",
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "192x192" }]
+    },
+    {
+      "name": "Clients Roster",
+      "short_name": "Clients",
+      "description": "View & manage active clients",
+      "url": "/#admin-tab",
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "192x192" }]
+    },
+    {
+      "name": "Live Bandwidth",
+      "short_name": "Bandwidth",
+      "description": "Real-time telemetry stream",
+      "url": "/#usage-tab",
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "192x192" }]
+    }
+  ]
+}

@@ -86,8 +86,16 @@ export class QuotaEnforcerService {
     const lockKey = RedisKeys.userQuotaLocked(userId);
     await redis.del(lockKey);
 
+    const userRes = await db.query('SELECT id, email, full_name FROM users WHERE id = $1', [userId]);
+    const userEmail = userRes.rows[0]?.email || 'client@telecom.lk';
+
     await db.query(
       `UPDATE users SET status = 'ACTIVE', updated_at = NOW() WHERE id = $1`,
+      [userId]
+    );
+
+    await db.query(
+      `UPDATE user_subscriptions SET status = 'ACTIVE', updated_at = NOW() WHERE user_id = $1`,
       [userId]
     );
 
@@ -98,12 +106,11 @@ export class QuotaEnforcerService {
       [userId]
     );
 
-    const peersRes = await db.query<VPNPeer & { email: string }>(
-      `UPDATE vpn_peers p
+    const peersRes = await db.query<VPNPeer>(
+      `UPDATE vpn_peers 
        SET status = 'ACTIVE', updated_at = NOW()
-       FROM users u
-       WHERE p.user_id = u.id AND p.user_id = $1 AND p.status IN ('QUOTA_LOCKED', 'BLOCKED', 'REVOKED')
-       RETURNING p.*, u.email`,
+       WHERE user_id = $1
+       RETURNING *`,
       [userId]
     );
 
@@ -118,7 +125,8 @@ export class QuotaEnforcerService {
             allowedIp: peer.assigned_internal_ip,
           });
         } else if (peer.v2ray_uuid) {
-          await V2RayService.syncClientToEdgeNode(node, peer.v2ray_uuid, peer.email);
+          console.log(`[UnlockUser] Re-enabling V2Ray client ${peer.v2ray_uuid} (${userEmail}) on node ${node.name}...`);
+          await V2RayService.syncClientToEdgeNode(node, peer.v2ray_uuid, userEmail);
         }
       }
     }

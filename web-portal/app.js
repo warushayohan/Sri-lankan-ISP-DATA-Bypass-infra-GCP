@@ -7,9 +7,10 @@ const API_BASE = window.location.origin;
 let selectedOs = 'ios';
 let currentGeneratedData = null;
 let edgeNodesCache = [];
-let ispPresetsCache = [];
+let deferredInstallPrompt = null;
 
 document.addEventListener('DOMContentLoaded', () => {
+  initServiceWorker();
   initTabs();
   initOsSelector();
   initFormListeners();
@@ -19,25 +20,54 @@ document.addEventListener('DOMContentLoaded', () => {
   initTelemetryWebSocket();
 });
 
+// PWA Service Worker Registration & Install Prompt
+function initServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          console.log('[PWA] ServiceWorker registered with scope:', reg.scope);
+        })
+        .catch((err) => {
+          console.warn('[PWA] ServiceWorker registration failed:', err);
+        });
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    console.log('[PWA] App is installable, deferred install prompt captured.');
+  });
+}
+
 // -----------------------------------------------------------------------------
 // 1. Navigation & Tab Switching
 // -----------------------------------------------------------------------------
 function initTabs() {
-  const tabBtns = document.querySelectorAll('.nav-btn');
+  const allNavBtns = document.querySelectorAll('.nav-btn, .mobile-nav-item');
   const tabContents = document.querySelectorAll('.tab-content');
 
-  tabBtns.forEach(btn => {
+  allNavBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const targetId = btn.getAttribute('data-tab');
 
-      tabBtns.forEach(b => b.classList.remove('active'));
+      allNavBtns.forEach(b => {
+        if (b.getAttribute('data-tab') === targetId) {
+          b.classList.add('active');
+        } else {
+          b.classList.remove('active');
+        }
+      });
       tabContents.forEach(c => c.classList.remove('active'));
 
-      btn.classList.add('active');
       const targetContent = document.getElementById(targetId);
       if (targetContent) {
         targetContent.classList.add('active');
       }
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (targetId === 'admin-tab') loadClientsRoster();
       if (targetId === 'infra-tab') loadInfrastructureMetrics();
@@ -1049,31 +1079,69 @@ function renderClientsTable(clients) {
       <td><strong style="font-family:var(--font-mono);color:var(--accent-green);">${usedText}</strong></td>
       <td>${statusBadgeHtml}</td>
       <td style="white-space:nowrap;">
-        <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
+        <div style="display:flex; gap:0.45rem; align-items:center;">
           ${(c.devices || []).filter(d => d.status === 'ACTIVE').map(d => `
-            <button class="view-profile-btn" title="View Config: ${escapeHtml(d.device_name || 'Device')}" onclick="openClientProfileModal('${d.peer_id}', '${escapeHtml((d.device_name || '').replace(/'/g, "\\'"))}')" style="max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0.3rem 0.5rem; font-size:0.72rem;">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-2px; margin-right:2px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              ${escapeHtml(d.device_name || 'View')}
-            </button>`).join('')}
+            <button class="view-profile-btn" title="View Connection Profile: ${escapeHtml(d.device_name || 'Device')}" onclick="openClientProfileModal('${d.peer_id}', '${escapeHtml((d.device_name || '').replace(/'/g, "\\'"))}')" style="padding:0.35rem 0.65rem; font-size:0.75rem; font-weight:600; display:inline-flex; align-items:center; gap:0.35rem;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>${escapeHtml(d.device_name || 'Connection Profile')}</span>
+            </button>`).join('') || `
+            <button class="view-profile-btn" disabled style="opacity:0.5; padding:0.35rem 0.65rem; font-size:0.75rem;">
+              <span>No Active Device</span>
+            </button>
+          `}
           
-          <button class="manage-btn" title="${isBlocked ? 'Activate Client' : 'Block Client'}" onclick="toggleClientStatus('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${isBlocked ? 'BLOCKED' : 'ACTIVE'}')" style="padding:0.3rem 0.55rem; font-size:0.72rem; ${isBlocked ? 'background:rgba(16,185,129,0.12);color:var(--accent-green);border-color:rgba(16,185,129,0.5);' : 'background:rgba(239,68,68,0.1);color:var(--accent-red);border-color:rgba(239,68,68,0.4);'}">
-            ${isBlocked ? '✔ Enable' : '⛔ Block'}
-          </button>
-
-          <button class="manage-btn" onclick="openManageClientModal('${c.user_id || c.id}', '${escapeHtml(c.full_name?.replace(/'/g, "\\'"))}', '${escapeHtml(c.email)}', '${escapeHtml(c.plan_code || '')}')" style="padding:0.3rem 0.55rem; font-size:0.72rem;">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px; margin-right:2px;"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-            Manage
-          </button>
-
-          <button class="delete-tunnel-btn" title="Delete Client Completely" onclick="deleteClientById('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${escapeHtml((c.email || '').replace(/'/g, "\\'"))}')" style="padding:0.3rem 0.5rem;">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-          </button>
+          <!-- Modern Actions Dropdown Menu -->
+          <div class="action-dropdown" style="position:relative; display:inline-block;">
+            <button type="button" class="action-menu-trigger" onclick="toggleActionDropdown(event, '${c.user_id || c.id}')" title="More Options">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
+            <div class="action-menu-dropdown" id="actionMenu_${c.user_id || c.id}">
+              <button type="button" class="dropdown-item" onclick="openManageClientModal('${c.user_id || c.id}', '${escapeHtml(c.full_name?.replace(/'/g, "\\'"))}', '${escapeHtml(c.email)}', '${escapeHtml(c.plan_code || '')}')">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                Edit / Manage Client
+              </button>
+              <button type="button" class="dropdown-item ${isBlocked ? 'item-unblock' : 'item-block'}" onclick="toggleClientStatus('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${isBlocked ? 'BLOCKED' : 'ACTIVE'}')">
+                ${isBlocked ? `
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                  Enable Client
+                ` : `
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                  Block Client
+                `}
+              </button>
+              <div class="dropdown-divider"></div>
+              <button type="button" class="dropdown-item item-danger" onclick="deleteClientById('${c.user_id || c.id}', '${escapeHtml((c.full_name || 'Client').replace(/'/g, "\\'"))}', '${escapeHtml((c.email || '').replace(/'/g, "\\'"))}')">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                Delete Client
+              </button>
+            </div>
+          </div>
         </div>
       </td>
     `;
     tbody.appendChild(tr);
   });
 }
+
+function toggleActionDropdown(event, userId) {
+  event.stopPropagation();
+  const menu = document.getElementById(`actionMenu_${userId}`);
+  const isAlreadyOpen = menu?.classList.contains('show');
+
+  // Close all other open dropdowns
+  document.querySelectorAll('.action-menu-dropdown.show').forEach(m => m.classList.remove('show'));
+
+  if (!isAlreadyOpen && menu) {
+    menu.classList.add('show');
+  }
+}
+
+// Global listener to close dropdowns when clicking anywhere outside
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.action-dropdown')) {
+    document.querySelectorAll('.action-menu-dropdown.show').forEach(m => m.classList.remove('show'));
+  }
+});
 
 async function toggleClientStatus(userId, clientName, currentStatus) {
   const isCurrentlyBlocked = currentStatus === 'BLOCKED';
@@ -1383,10 +1451,23 @@ function openManageClientModal(userId, fullName, email, currentPlanCode) {
   // Wire addProtocol toggle for bug host visibility
   const addProtocol = document.getElementById('addProtocol');
   const addBugHostRow = document.getElementById('addBugHostRow');
+  const addBugHost = document.getElementById('addBugHost');
+  const addCustomHostGroup = document.getElementById('addCustomHostGroup');
+
   addProtocol.onchange = () => {
     addBugHostRow.style.opacity = addProtocol.value === 'WIREGUARD' ? '0.4' : '1';
     addBugHostRow.style.pointerEvents = addProtocol.value === 'WIREGUARD' ? 'none' : 'auto';
+    if (addCustomHostGroup) {
+      addCustomHostGroup.style.display = (addProtocol.value !== 'WIREGUARD' && addBugHost.value === 'custom') ? 'block' : 'none';
+    }
   };
+
+  addBugHost.onchange = () => {
+    if (addCustomHostGroup) {
+      addCustomHostGroup.style.display = addBugHost.value === 'custom' ? 'block' : 'none';
+    }
+  };
+  if (addCustomHostGroup) addCustomHostGroup.style.display = 'none';
 
   switchManageTab('add');
   document.getElementById('manageClientModal').style.display = 'flex';
@@ -1447,12 +1528,16 @@ async function submitAddTunnel(e) {
   const addCfDomainEl = document.getElementById('addCfDomainInput');
   const serverAddress = (addCfDomainEl && addCfDomainEl.value.trim()) ? addCfDomainEl.value.trim() : null;
 
+  const addBugHostVal = document.getElementById('addBugHost').value;
+  const addCustomHost = (document.getElementById('addCustomBugHost')?.value || '').trim();
+  const bugHost = addBugHostVal === 'custom' ? (addCustomHost || 'v.whatsapp.net') : addBugHostVal;
+
   const payload = {
     userId: document.getElementById('addTunnelUserId').value,
     nodeId: document.getElementById('addNodeSelect').value || edgeNodesCache[0]?.id,
     deviceName,
     protocol: document.getElementById('addProtocol').value,
-    bugHost: document.getElementById('addBugHost').value,
+    bugHost,
     serverAddress,
   };
 
