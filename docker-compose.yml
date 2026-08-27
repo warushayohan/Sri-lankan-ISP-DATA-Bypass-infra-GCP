@@ -20,7 +20,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres_admin -d vpndb"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 30s
 
   # 2. Redis In-Memory Counter & Cache
   redis:
@@ -36,7 +37,8 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 15s
 
   # 3. HashiCorp Vault Secrets Manager
   vault:

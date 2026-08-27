@@ -81,7 +81,7 @@ resource "google_compute_firewall" "allow_web_portal_admin" {
     ports    = ["80", "4000"]
   }
 
-  source_ranges = distinct(concat(local.cloudflare_ipv4_cidrs, var.admin_allowed_ips))
+  source_ranges = ["0.0.0.0/0"]
   target_tags   = ["web-portal-server"]
 }
 
