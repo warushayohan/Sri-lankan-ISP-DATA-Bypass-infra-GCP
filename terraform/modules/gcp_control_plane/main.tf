@@ -49,8 +49,28 @@ resource "google_compute_address" "portal_static_ip" {
   address_type = "EXTERNAL"
 }
 
+locals {
+  cloudflare_ipv4_cidrs = [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22"
+  ]
+}
+
 # 3. Firewall Rules
-# 3.1. Admin Web Portal & Backend API (Public / Cloudflare Proxied HTTP)
+# 3.1. Admin Web Portal & Backend API (Cloudflare Proxied HTTP + Admin IPs)
 resource "google_compute_firewall" "allow_web_portal_admin" {
   name    = "allow-web-portal-${var.region}"
   network = google_compute_network.vpn_network.name
@@ -61,7 +81,7 @@ resource "google_compute_firewall" "allow_web_portal_admin" {
     ports    = ["80", "4000"]
   }
 
-  source_ranges = ["0.0.0.0/0"]
+  source_ranges = distinct(concat(local.cloudflare_ipv4_cidrs, var.admin_allowed_ips))
   target_tags   = ["web-portal-server"]
 }
 
@@ -134,6 +154,14 @@ resource "google_compute_instance" "portal_node" {
   }
 
   labels = var.labels
+
+  lifecycle {
+    ignore_changes = [
+      metadata_startup_script,
+      metadata["ssh-keys"],
+      boot_disk[0].initialize_params[0].image
+    ]
+  }
 }
 
 # Package and Upload Application Code via SSH
@@ -175,8 +203,7 @@ resource "null_resource" "deploy_portal" {
       "printf '#!/usr/bin/env bash\\nmkdir -p /var/backups/postgres\\ndocker exec telecom_vpn_postgres pg_dump -U postgres_admin vpndb | gzip > /var/backups/postgres/vpndb_$(date +%%Y%%m%%d_%%H%%M%%S).sql.gz 2>/dev/null || true\\nfind /var/backups/postgres -name \"*.sql.gz\" -mtime +7 -delete || true\\n' | sudo tee /opt/telecom-vpn-portal/backup_db.sh > /dev/null",
       "sudo chmod +x /opt/telecom-vpn-portal/backup_db.sh",
       "(sudo crontab -l 2>/dev/null | grep -v 'backup_db.sh'; echo '0 */6 * * * /opt/telecom-vpn-portal/backup_db.sh') | sudo crontab -",
-      "sudo python3 -c 'import json; [open(p, \"w\").write(json.dumps(dict(json.load(open(p)), inbounds=[dict(ib, settings=dict(ib.get(\"settings\", {}), fallbacks=[{\"dest\": 80}])) if ib.get(\"port\") == 443 else ib for ib in json.load(open(p)).get(\"inbounds\", [])]), indent=2)) for p in [\"/etc/xray/config.json\", \"/usr/local/etc/xray/config.json\"] if open(p)]' || true",
-      "sudo systemctl restart vpn-edge-daemon xray || true"
+      "sudo systemctl restart telecom-portal vpn-edge-daemon xray || true"
     ]
 
     connection {

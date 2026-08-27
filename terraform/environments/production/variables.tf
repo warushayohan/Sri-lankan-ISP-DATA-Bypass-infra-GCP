@@ -19,13 +19,13 @@ variable "gcp_project_id" {
 variable "gcp_region" {
   description = "GCP Primary Region"
   type        = string
-  default     = "us-central1"
+  default     = "asia-southeast1"
 }
 
 variable "gcp_zone" {
   description = "GCP Primary Zone"
   type        = string
-  default     = "us-central1-a"
+  default     = "asia-southeast1-a"
 }
 
 

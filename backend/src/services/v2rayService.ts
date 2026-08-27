@@ -323,6 +323,42 @@ export class V2RayService {
   }
 
   /**
+   * Syncs all active V2Ray peers from database to their respective edge nodes
+   */
+  public static async syncAllActiveClientsToNodes(): Promise<void> {
+    try {
+      const peersRes = await db.query<{
+        v2ray_uuid: string;
+        user_email: string;
+        node_id: string;
+      }>(`
+        SELECT p.v2ray_uuid, u.email as user_email, p.node_id
+        FROM vpn_peers p
+        JOIN users u ON u.id = p.user_id
+        WHERE p.protocol = 'V2RAY_VLESS' AND p.status = 'ACTIVE' AND p.v2ray_uuid IS NOT NULL
+      `);
+
+      if (!peersRes.rows || peersRes.rows.length === 0) return;
+
+      const nodesRes = await db.query<VPNNode>(`SELECT * FROM vpn_nodes WHERE status = 'ONLINE'`);
+      const nodesMap = new Map<string, VPNNode>();
+      for (const n of nodesRes.rows) {
+        nodesMap.set(n.id, n);
+      }
+
+      for (const peer of peersRes.rows) {
+        const node = nodesMap.get(peer.node_id) || nodesRes.rows[0];
+        if (node) {
+          await this.syncClientToEdgeNode(node, peer.v2ray_uuid, peer.user_email);
+        }
+      }
+      console.log(`[V2RayService] Successfully synchronized ${peersRes.rows.length} active V2Ray peers to nodes.`);
+    } catch (err: any) {
+      console.warn('[V2RayService] Failed to sync all active clients on startup:', err.message);
+    }
+  }
+
+  /**
    * Complete multi-platform provision flow
    */
   public static async provisionV2RayPeer(params: {

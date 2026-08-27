@@ -23,6 +23,7 @@ import { checkQuotaStatus } from './middleware/quotaMiddleware';
 import { BandwidthService } from './services/bandwidthService';
 import { QuotaEnforcerService } from './services/quotaEnforcerService';
 import { WebSocketService } from './services/websocketService';
+import { V2RayService } from './services/v2rayService';
 
 const app: Express = express();
 const server = http.createServer(app);
@@ -36,6 +37,71 @@ app.use(
 );
 app.use(cors({ origin: '*' }));
 app.use(express.json({ limit: '2mb' }));
+
+// Block Direct IP Access (Enforce Cloudflare WAF/Policies)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  // Allow health checks, internal local requests, and node daemon telemetry
+  if (
+    req.path === '/health' ||
+    req.ip === '127.0.0.1' ||
+    req.ip === '::1' ||
+    req.path.startsWith('/api/nodes/telemetry')
+  ) {
+    return next();
+  }
+
+  const hostHeader = (req.headers.host || '').split(':')[0].toLowerCase();
+  const isDirectIp = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostHeader);
+  const hasCloudflareHeader = Boolean(req.headers['cf-ray'] || req.headers['cf-connecting-ip']);
+
+  // Block dashboard access on apex domain tehdehzzlw.space (dashboard is only on dashboard.tehdehzzlw.space)
+  if (hostHeader === 'tehdehzzlw.space' || hostHeader === 'www.tehdehzzlw.space') {
+    return res.status(404).send(`
+      <!DOCTYPE html>
+      <html lang="en">
+      <head><meta charset="UTF-8"><title>404 Not Found</title></head>
+      <body style="background:#0f172a;color:#94a3b8;font-family:-apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+        <div style="text-align:center;padding:2rem;">
+          <h1 style="color:#f8fafc;font-size:2rem;margin-bottom:0.5rem;">404 Not Found</h1>
+          <p>The dashboard is not accessible on this domain.</p>
+        </div>
+      </body>
+      </html>
+    `);
+  }
+
+  // If accessed directly via raw IP address without Cloudflare proxy
+  if (isDirectIp && !hasCloudflareHeader) {
+    return res.status(403).send(`
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>403 Forbidden - Direct IP Access Blocked</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+          .card { text-align: center; max-width: 500px; padding: 2.5rem; background: #1e293b; border-radius: 1rem; border: 1px solid #334155; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }
+          h2 { color: #f43f5e; margin-top: 0; }
+          p { color: #94a3b8; line-height: 1.6; }
+          .btn { display: inline-block; margin-top: 1rem; padding: 0.75rem 1.5rem; background: #3b82f6; color: white; border-radius: 0.5rem; text-decoration: none; font-weight: 600; }
+          .btn:hover { background: #2563eb; }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <h2>403 Forbidden</h2>
+          <p>Direct access via server IP address is restricted to protect security policies.</p>
+          <p>Please access the dashboard using the official domain:</p>
+          <a class="btn" href="https://dashboard.tehdehzzlw.space${req.originalUrl}">Go to Official Dashboard</a>
+        </div>
+      </body>
+      </html>
+    `);
+  }
+
+  next();
+});
 
 // Serve Web Portal Static Frontend
 const candidatePaths = [
@@ -195,11 +261,14 @@ const startServer = async () => {
     }
 
     // 3. Start HTTP & WebSocket Listener
-    server.listen(config.port, () => {
+    server.listen(config.port, async () => {
       console.log(`====================================================`);
       console.log(`  VPN Control Plane & WebSocket Engine Started     `);
       console.log(`  Port: ${config.port} | Mode: ${config.env}       `);
       console.log(`====================================================`);
+
+      // 4. Auto-sync active V2Ray clients to edge node daemons
+      await V2RayService.syncAllActiveClientsToNodes();
     });
   } catch (error) {
     console.error('Fatal initialization error:', error);

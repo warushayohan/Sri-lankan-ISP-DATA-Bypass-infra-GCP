@@ -88,22 +88,50 @@ cat <<'EOF_XRAY' > /etc/xray/config.json
         "decryption": "none",
         "fallbacks": [
           {
-            "dest": 80
+            "path": "/vpn-ws",
+            "dest": 10086,
+            "xver": 1
+          },
+          {
+            "dest": 80,
+            "xver": 0
           }
         ]
       },
       "streamSettings": {
-        "network": "ws",
+        "network": "tcp",
         "security": "tls",
         "tlsSettings": {
+          "alpn": ["http/1.1"],
           "certificates": [
             {
               "certificateFile": "/etc/xray/server.crt",
               "keyFile": "/etc/xray/server.key"
             }
           ]
-        },
+        }
+      }
+    },
+    {
+      "tag": "vless-ws-inbound",
+      "listen": "127.0.0.1",
+      "port": 10086,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "e0e854b4-4b53-488b-a78b-9fa7d1000001",
+            "email": "master-default@vpn.internal",
+            "level": 0
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "ws",
+        "security": "none",
         "wsSettings": {
+          "acceptProxyProtocol": true,
           "path": "/vpn-ws"
         }
       }
@@ -190,11 +218,13 @@ def add_xray_client(uuid_str, email_str):
             if os.path.exists(cfg_path):
                 with open(cfg_path, "r") as f:
                     config = json.load(f)
-                clients = config["inbounds"][0]["settings"]["clients"]
-                if not any(c.get("id") == uuid_str for c in clients):
-                    clients.append({"id": uuid_str, "email": email_str, "level": 0, "flow": ""})
-                    with open(cfg_path, "w") as f:
-                        json.dump(config, f, indent=2)
+                for ib in config.get("inbounds", []):
+                    if ib.get("protocol") == "vless" and "settings" in ib and "clients" in ib["settings"]:
+                        clients = ib["settings"]["clients"]
+                        if not any(c.get("id") == uuid_str for c in clients):
+                            clients.append({"id": uuid_str, "email": email_str, "level": 0, "flow": ""})
+                with open(cfg_path, "w") as f:
+                    json.dump(config, f, indent=2)
         subprocess.run(["systemctl", "restart", "xray"], check=True)
         return True, ""
     except Exception as e:
@@ -206,8 +236,10 @@ def remove_xray_client(uuid_str):
             if os.path.exists(cfg_path):
                 with open(cfg_path, "r") as f:
                     config = json.load(f)
-                clients = config["inbounds"][0]["settings"]["clients"]
-                config["inbounds"][0]["settings"]["clients"] = [c for c in clients if c.get("id") != uuid_str and c.get("email") != uuid_str]
+                for ib in config.get("inbounds", []):
+                    if ib.get("protocol") == "vless" and "settings" in ib and "clients" in ib["settings"]:
+                        clients = ib["settings"]["clients"]
+                        ib["settings"]["clients"] = [c for c in clients if c.get("id") != uuid_str and c.get("email") != uuid_str]
                 with open(cfg_path, "w") as f:
                     json.dump(config, f, indent=2)
         subprocess.run(["systemctl", "restart", "xray"], check=True)

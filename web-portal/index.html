@@ -204,9 +204,9 @@
                 Connection Server Address
                 <span style="font-size:0.7rem;background:rgba(255,149,0,0.15);color:#f97316;border:1px solid rgba(249,115,22,0.3);border-radius:4px;padding:1px 6px;font-weight:600;">Cloudflare</span>
               </label>
-              <input type="text" id="cfDomainInput" value="tehdehzzlw.space" placeholder="e.g. vpn.yourdomain.com" style="font-family:var(--font-mono);"
+              <input type="text" id="cfDomainInput" value="" placeholder="Default: Node Direct IP (e.g. 34.72.223.43)" style="font-family:var(--font-mono);"
                 oninput="this.style.borderColor=this.value.trim() ? 'var(--accent-blue)' : ''">
-              <span style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;display:block;">This domain must point to your server IP via Cloudflare (orange cloud). Leave as default or enter your CF proxied domain.</span>
+              <span style="font-size:0.72rem;color:var(--text-muted);margin-top:0.25rem;display:block;">Leave blank to connect directly to the Gateway IP (recommended for Dialog, Mobitel, Airtel SNI bug hosts). Or enter your Cloudflare CDN domain.</span>
             </div>
 
             <!-- Edge Gateway Location -->
@@ -798,7 +798,7 @@
                 Connection Server Address
                 <span style="font-size:0.7rem;background:rgba(255,149,0,0.15);color:#f97316;border:1px solid rgba(249,115,22,0.3);border-radius:4px;padding:1px 6px;font-weight:600;">Cloudflare</span>
               </label>
-              <input type="text" id="addCfDomainInput" value="tehdehzzlw.space" placeholder="e.g. vpn.yourdomain.com" style="font-family:var(--font-mono);">
+              <input type="text" id="addCfDomainInput" value="" placeholder="Default: Node Direct IP (e.g. 34.72.223.43)" style="font-family:var(--font-mono);">
             </div>
             <span class="field-error" id="err-addTunnel" style="margin-bottom:0.75rem;display:block;"></span>
             <div class="modal-actions">
