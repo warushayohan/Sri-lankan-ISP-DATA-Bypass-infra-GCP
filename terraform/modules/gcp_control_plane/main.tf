@@ -191,7 +191,9 @@ resource "null_resource" "deploy_portal" {
 
   provisioner "remote-exec" {
     inline = [
-      "echo 'Deploying Telecom VPN Portal...'",
+      "echo 'Waiting for cloud-init to finish installing Docker and system packages...'",
+      "while [ ! -f /var/log/cloud-init-done ]; do echo 'Still waiting for cloud-init...'; sleep 5; done",
+      "echo 'Cloud-init finished. Deploying Telecom VPN Portal...'",
       "sudo mkdir -p /opt/telecom-vpn-portal /var/backups/postgres",
       "sudo tar -xzf /tmp/portal.tar.gz -C /opt/telecom-vpn-portal",
       "sudo chmod -R 755 /opt/telecom-vpn-portal",
