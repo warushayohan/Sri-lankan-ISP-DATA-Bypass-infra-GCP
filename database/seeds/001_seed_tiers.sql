@@ -41,6 +41,6 @@ ON CONFLICT DO NOTHING;
 -- 3. Insert Active Deployed GCP Single All-in-One Node
 INSERT INTO vpn_nodes (name, provider, region, public_ip, wireguard_port, wireguard_public_key, v2ray_port, internal_subnet, daemon_api_endpoint)
 VALUES
-    ('gcp-us-central1-node-01', 'GCP', 'us-central1', '34.72.223.43'::INET, 51820, '8bK2P...dummyPublicKeyGCP1...', 443, '10.8.2.0/24'::CIDR, 'http://172.17.0.1:8443')
+    ('gcp-asia-southeast1-node-01', 'GCP', 'asia-southeast1', '34.124.146.50'::INET, 51820, '8bK2P...dummyPublicKeyGCP1...', 443, '10.8.2.0/24'::CIDR, 'http://172.17.0.1:8443')
 ON CONFLICT (wireguard_public_key) DO UPDATE
 SET public_ip = EXCLUDED.public_ip, daemon_api_endpoint = EXCLUDED.daemon_api_endpoint;

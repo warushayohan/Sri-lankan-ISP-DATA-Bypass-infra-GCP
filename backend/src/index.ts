@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import cron from 'node-cron';
+import axios from 'axios';
 import { config } from './config/index';
 import { db } from './config/database';
 import { vaultService } from './config/vault';
@@ -253,11 +254,41 @@ const startServer = async () => {
     // 1. Initialize Vault connection
     await vaultService.initialize();
 
-    // 2. Ensure database schema updates
+    // 2. Ensure database schema updates & auto-detect public IP
     try {
       await db.query(`ALTER TABLE vpn_peers ADD COLUMN IF NOT EXISTS server_address VARCHAR(255);`);
     } catch (dbErr) {
       console.warn('[DB Init] server_address column migration check:', dbErr);
+    }
+
+    try {
+      let detectedIp = '';
+      try {
+        const metaResp = await axios.get('http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip', {
+          headers: { 'Metadata-Flavor': 'Google' },
+          timeout: 2000,
+        });
+        if (metaResp.data && typeof metaResp.data === 'string') {
+          detectedIp = metaResp.data.trim();
+        }
+      } catch {}
+
+      if (!detectedIp) {
+        try {
+          const ipResp = await axios.get('https://api.ipify.org', { timeout: 3000 });
+          if (ipResp.data) detectedIp = String(ipResp.data).trim();
+        } catch {}
+      }
+
+      if (detectedIp) {
+        console.log(`[Auto-Detect] Node Public IP dynamically resolved to: ${detectedIp}`);
+        await db.query(
+          `UPDATE vpn_nodes SET public_ip = $1, status = 'ONLINE', updated_at = NOW() WHERE provider = 'GCP' OR name LIKE 'gcp%'`,
+          [detectedIp]
+        );
+      }
+    } catch (ipErr) {
+      console.warn('[Auto-Detect] Public IP discovery:', ipErr);
     }
 
     // 3. Start HTTP & WebSocket Listener

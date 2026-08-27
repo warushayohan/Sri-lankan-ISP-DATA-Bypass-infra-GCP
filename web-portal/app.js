@@ -137,7 +137,7 @@ async function loadInitialData() {
     if (edgeNodesCache.length === 0) {
       // Fallback sample reference node if backend is fresh
       edgeNodesCache = [
-        { id: 'gcp-node-1', name: 'gcp-us-central1-node-01', provider: 'GCP', region: 'us-central1', public_ip: '34.72.223.43', wireguard_port: 51820, v2ray_port: 443 },
+        { id: 'gcp-node-1', name: 'gcp-asia-southeast1-node-01', provider: 'GCP', region: 'asia-southeast1', public_ip: '34.124.146.50', wireguard_port: 51820, v2ray_port: 443 },
       ];
     }
 
@@ -1207,7 +1207,7 @@ async function loadInfrastructureMetrics() {
       netGrossProfitUsd: 926.73,
       grossMarginPercentage: 53.0,
       nodes: [
-        { id: 'gcp-1', name: 'gcp-us-central1-node-01', provider: 'GCP', region: 'us-central1', publicIp: '34.72.223.43', status: 'ONLINE', wireguardPort: 51820, v2rayPort: 443, activePeers: 12, maxPeers: 1000, estimatedMonthlyCostUsd: 28.40 },
+        { id: 'gcp-1', name: 'gcp-asia-southeast1-node-01', provider: 'GCP', region: 'asia-southeast1', publicIp: '34.124.146.50', status: 'ONLINE', wireguardPort: 51820, v2rayPort: 443, activePeers: 12, maxPeers: 1000, estimatedMonthlyCostUsd: 28.40 },
       ]
     };
     renderFinancials(sample);
