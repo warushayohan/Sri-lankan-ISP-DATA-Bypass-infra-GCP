@@ -54,9 +54,11 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const hostHeader = (req.headers.host || '').split(':')[0].toLowerCase();
   const isDirectIp = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostHeader);
   const hasCloudflareHeader = Boolean(req.headers['cf-ray'] || req.headers['cf-connecting-ip']);
+  const configuredDomain = process.env.APP_DOMAIN || '';
+  const dashboardUrl = process.env.DASHBOARD_URL || (configuredDomain ? `https://dashboard.${configuredDomain}` : '');
 
-  // Block dashboard access on apex domain tehdehzzlw.space (dashboard is only on dashboard.tehdehzzlw.space)
-  if (hostHeader === 'tehdehzzlw.space' || hostHeader === 'www.tehdehzzlw.space') {
+  // Block dashboard access on apex domain if configured (dashboard is intended on dashboard.domain)
+  if (configuredDomain && (hostHeader === configuredDomain || hostHeader === `www.${configuredDomain}`)) {
     return res.status(404).send(`
       <!DOCTYPE html>
       <html lang="en">
@@ -72,7 +74,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
 
   // If accessed directly via raw IP address without Cloudflare proxy
-  if (isDirectIp && !hasCloudflareHeader) {
+  if (isDirectIp && !hasCloudflareHeader && (process.env.ENFORCE_CLOUDFLARE === 'true' || configuredDomain)) {
+    const targetUrl = dashboardUrl ? `${dashboardUrl}${req.originalUrl}` : '#';
     return res.status(403).send(`
       <!DOCTYPE html>
       <html lang="en">
@@ -93,8 +96,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
         <div class="card">
           <h2>403 Forbidden</h2>
           <p>Direct access via server IP address is restricted to protect security policies.</p>
-          <p>Please access the dashboard using the official domain:</p>
-          <a class="btn" href="https://dashboard.tehdehzzlw.space${req.originalUrl}">Go to Official Dashboard</a>
+          ${dashboardUrl ? `<p>Please access the dashboard using the official domain:</p><a class="btn" href="${targetUrl}">Go to Official Dashboard</a>` : ''}
         </div>
       </body>
       </html>
